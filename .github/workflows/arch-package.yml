@@ -1,0 +1,59 @@
+name: Arch pacman packages
+on:
+  push:
+    branches: [umbriel-arm64]
+    paths: [".github/workflows/arch-package.yml", "packaging/arch/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: arch-packages-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04-arm, arch: aarch64, image: "menci/archlinuxarm:base-devel", gui: "0"}
+          - {runner: ubuntu-24.04, arch: x86_64, image: "archlinux:base-devel", gui: "1"}
+    name: Arch ${{ matrix.arch }} pacman
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Native package build, real pacman install and uninstall
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+          IMAGE: ${{ matrix.image }}
+          BGPICKER_PACKAGE_GUI: ${{ matrix.gui }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$PACKAGE_ARCH"
+          mkdir -p "$RUNNER_TEMP/arch-out"
+          device=()
+          if [[ "$BGPICKER_PACKAGE_GUI" == 1 ]]; then
+            if [[ ! -c /dev/udmabuf ]]; then
+              if ! sudo modprobe udmabuf; then
+                sudo apt-get update
+                sudo apt-get install --no-install-recommends -y "linux-modules-extra-$(uname -r)"
+                sudo modprobe udmabuf
+              fi
+              sudo udevadm settle
+            fi
+            test -c /dev/udmabuf
+            device=(--device=/dev/udmabuf:/dev/udmabuf:rw)
+          fi
+          docker run --rm "${device[@]}" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/inputs,readonly" \
+            --mount "type=bind,source=$RUNNER_TEMP/arch-out,target=/out" \
+            -e PACKAGE_ARCH -e BGPICKER_PACKAGE_GUI "$IMAGE" bash /inputs/packaging/arch/ci.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bgpicker-umbriel-${{ matrix.arch }}-pacman
+          path: ${{ runner.temp }}/arch-out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90

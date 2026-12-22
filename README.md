@@ -2,7 +2,11 @@
 
 `umbriel-arm64` 是基于上游 Rust 实现的 **Umbriel 专用实验分支**，不改变原 `rust` 分支。每个输出只创建一个桌面背景，支持静态、视频、分层、视差、GPU 换图动画及按需启动的原生选择器。概览的模糊和工作区缩略图由 Umbriel 自己合成，不叠加一个全屏模糊层。无需 FEX、niri、Quickshell 或改过的 swaybg。
 
-## 安装（Arch Linux / Arch Linux ARM）
+## Pacman 安装包（推荐）
+
+在 [Arch 包构建](https://github.com/shaklow/bgpicker/actions/workflows/arch-package.yml?query=branch%3Aumbriel-arm64) 中下载最近成功运行的 `aarch64-pacman`（Erhai）或 `x86_64-pacman` 产物。解压 ZIP，先 `sha256sum -c SHA256SUMS`，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。无需克隆源码、使用 FEX 或运行 `deploy.sh`。这是独立实验包，不会启用软件源或替换 Denial FFmpeg。安装后用 `bgpicker` 代替下文的 `./bgpicker.sh`，个人媒体放在 `${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}`。详见 [安装、依赖和卸载](packaging/arch/USAGE.md) 与 [PKGBUILD](packaging/arch/PKGBUILD)。
+
+## 从源码安装（Arch Linux / Arch Linux ARM）
 
 在已经能正常运行 Umbriel 的机器上，用普通用户操作，不要用 sudo 运行安装脚本：
 

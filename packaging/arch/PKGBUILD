@@ -1,0 +1,68 @@
+# Arch package for the experimental Umbriel port. Builds as an ordinary user.
+pkgname=bgpicker-umbriel
+pkgver=0.1.0.umbriel1
+pkgrel=1
+pkgdesc="Native Umbriel wallpaper daemon, video renderer and picker"
+arch=(aarch64 x86_64)
+url=https://github.com/shaklow/bgpicker
+# The original repository declares MIT for three crates but no blanket license.
+license=(MIT LicenseRef-BgPicker-Unspecified)
+depends=(bash coreutils gawk gcc-libs glibc libdrm wayland libxkbcommon libglvnd
+         fontconfig util-linux imagemagick ffmpeg
+         libavcodec.so libavformat.so libavutil.so libswscale.so)
+makedepends=(rust pkgconf)
+checkdepends=(python mesa noto-fonts-cjk ttf-dejavu procps-ng swaybg)
+optdepends=('umbriel: Wayland session for drawing wallpapers; its CLI is used by simple mode'
+            'swaybg: simple static wallpaper mode'
+            'noto-fonts-cjk: Chinese, Japanese and Korean picker text')
+provides=("bgpicker=$pkgver")
+conflicts=(bgpicker)
+options=('!debug')
+_commit=89055d3ff0ddfd19701cf06ce9656b3ee4353c55
+# Fixed source archive and checksums (never a mutable branch archive).
+source=("bgpicker-$_commit.tar.gz::https://codeload.github.com/shaklow/bgpicker/tar.gz/$_commit" USAGE.md UPSTREAM-NOTICE)
+sha256sums=('43a51f0608e8779ab21b1f5172766bd8e62225719d7d16468b242398e8773c7b' '8a545a01c490201fe38c8258948c576902a1a65a545a489d85acf7b98ce3f87c' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
+
+prepare() {
+    cd "$srcdir/bgpicker-$_commit"
+    mkdir -p .cargo
+    # Cargo verifies package checksums against the committed lockfile.
+    cargo vendor --locked --versioned-dirs "$srcdir/vendor" > .cargo/config.toml
+}
+
+build() {
+    cd "$srcdir/bgpicker-$_commit"
+    export BGPICKER_SYSTEM_ASSETS=/usr/share/bgpicker
+    cargo build --frozen --release --workspace
+}
+
+check() {
+    cd "$srcdir/bgpicker-$_commit"
+    export BGPICKER_SYSTEM_ASSETS=/usr/share/bgpicker
+    EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --frozen --workspace -- --test-threads=1
+    python -m unittest discover -s tests
+}
+
+package() {
+    cd "$srcdir/bgpicker-$_commit"
+    local name f rel dest
+    for name in bgpickerctl bgpicker-daemon bgpicker-picker bgpicker-splash bgpicker-layered; do
+        install -Dm755 "target/release/$name" "$pkgdir/usr/bin/$name"
+    done
+    install -Dm755 bgpicker.sh "$pkgdir/usr/bin/bgpicker"
+    for name in simple_wallpaper.sh prepare_wallpaper.sh; do
+        install -Dm755 "$name" "$pkgdir/usr/share/bgpicker/$name"
+    done
+    install -Dm644 config.example.toml "$pkgdir/usr/share/bgpicker/config.example.toml"
+    install -Dm644 examples/umbriel.toml "$pkgdir/usr/share/doc/$pkgname/examples/umbriel.toml"
+    install -Dm644 "$srcdir/USAGE.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+    dest="$pkgdir/usr/share/licenses/$pkgname"
+    install -Dm644 "$srcdir/UPSTREAM-NOTICE" "$dest/UPSTREAM-NOTICE"
+    # Preserve license/notice files of the locked Rust dependencies. Do not
+    # redistribute the example artwork, personal media, fonts, FFmpeg or drivers.
+    while IFS= read -r -d '' f; do
+        rel=${f#"$srcdir/vendor/"}
+        install -Dm644 "$f" "$dest/dependencies/$rel"
+    done < <(find "$srcdir/vendor" -type f \
+        \( -iname 'license*' -o -iname 'licence*' -o -iname 'copying*' -o -iname 'notice' -o -iname 'notice.*' \) -print0)
+}

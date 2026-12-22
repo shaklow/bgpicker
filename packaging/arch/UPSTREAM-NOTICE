@@ -1,0 +1,8 @@
+Upstream source: https://github.com/shaklow/bgpicker
+This port derives from the Rust branch of BgPicker. Upstream's bgpicker-gfx,
+bgpicker-picker and bgpicker-splash manifests declare the MIT license. Other
+workspace components do not declare a license in the source snapshot. This
+package makes no additional license grant for them. LicenseRef-BgPicker-
+Unspecified in package metadata denotes that absence; it is not a license.
+The bundled dependency notices retain their respective original terms. The
+sample wallpaper art and any personal media are deliberately not packaged.
