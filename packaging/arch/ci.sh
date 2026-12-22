@@ -88,6 +88,7 @@ runuser -u builder -- env -i HOME=/tmp/personal PATH=/usr/bin XDG_DATA_HOME=/tmp
     echo sentinel > "$HOME/data-keep"
 '
 if [[ ${BGPICKER_PACKAGE_GUI:-0} == 1 ]]; then
+    # Log exact shell/compositor versions for installed-package integration evidence.
     pacman -Q umbriel noctalia wtype
     # udmabuf usually belongs to the runner's kvm group, not this
     # container's build user. Grant only that user on this disposable node.

@@ -80,9 +80,16 @@ cli apply-static "$blue"; retry is_current "$blue"
 # Red is the only catalog item; the current blue wallpaper is outside the catalog.
 cli open
 retry bash -c 'umbriel layers --json | jq -e "any(.[]; .namespace==\"bgpicker:overlay\" and .mapped)" >/dev/null'
-sleep .8 # give the small picker catalog and its opening animation time to settle
-wtype -k Return
+# A headless seat starts without a physical keyboard. Keep the virtual keyboard
+# connected across keymap/focus dispatch before sending Return, not just one
+# immediate press as the virtual seat is first advertised.
+sleep .8
+for attempt in 1 2 3; do
+  wtype -s 450 -k Home -s 250 -k Return -s 300
+  for _ in {1..30}; do if is_current "$red"; then break 2; fi; sleep .1; done
+done
 retry is_current "$red"
+echo 'PASS: selected the red image using the real picker keyboard UI.'
 cli close
 # Standalone swaybg does not run the native daemon; it must publish on its own.
 noctalia msg wallpaper-set "$blue"; retry is_current "$blue"
