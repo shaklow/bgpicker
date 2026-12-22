@@ -107,7 +107,24 @@ fn main() {
         .ok();
 
     instance.wait_for_stop();
-    instance.shutdown();
+    // Stop has been acknowledged and all wallpaper state writes are finished. A
+    // driver or decoder must not hold an invisible daemon (or a visible Wayland
+    // background) indefinitely during teardown. Give it a normal cleanup window;
+    // returning from main thereafter closes only this process's remaining FDs.
+    let (finished, wait) = std::sync::mpsc::channel();
+    let cleanup = thread::Builder::new().name("bgpicker-finish".into()).spawn(move || {
+        instance.shutdown();
+        drop(instance);
+        let _ = finished.send(());
+    });
+    if let Ok(handle) = cleanup {
+        if wait.recv_timeout(Duration::from_secs(2)).is_ok() {
+            let _ = handle.join();
+        } else {
+            eprintln!("BgPicker: teardown deadline reached after Stop; releasing this daemon's remaining resources.");
+            return;
+        }
+    }
 
     if let Some(t) = sig_thread {
         let _ = t.join();

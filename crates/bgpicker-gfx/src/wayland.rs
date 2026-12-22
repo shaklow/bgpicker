@@ -1287,6 +1287,8 @@ impl WaylandApp {
             }
             RenderCommand::Shutdown => {
                 self.loop_signal.stop();
+                // Do not enter render_due/eglSwapBuffers again on an occluded surface.
+                return;
             }
         }
         self.render_due(qh);

@@ -2,7 +2,7 @@ name: Arch pacman packages
 on:
   push:
     branches: [umbriel-arm64]
-    paths: [".github/workflows/arch-package.yml", "packaging/arch/**"]
+    paths: [".github/workflows/arch-package.yml", "packaging/arch/**", "tests/umbriel-smoke.sh", "tests/noctalia-smoke.sh"]
   workflow_dispatch:
 permissions:
   contents: read

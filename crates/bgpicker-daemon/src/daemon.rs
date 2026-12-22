@@ -233,8 +233,10 @@ impl DaemonInstance {
         if let Some(actor) = self.actor.take() {
             actor.join();
         }
-        self.video.shutdown();
+        // The actor has stopped producing frames. Release the visible surface
+        // before waiting for FFmpeg teardown so a replacement renderer can take over.
         self.renderer.shutdown();
+        self.video.shutdown();
     }
 }
 

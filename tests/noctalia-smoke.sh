@@ -36,6 +36,7 @@ finish(){ rc=$?; set +e
     ls -lR "$XDG_RUNTIME_DIR"/bgpicker-noctalia-* "$XDG_STATE_HOME/bgpicker/noctalia-palettes" >&2
     cat "$XDG_RUNTIME_DIR"/bgpicker-noctalia-*/request.json >&2 || :
     "$launcher" status --no-start --json >&2 || :
+    umbriel layers --json >&2 || :
     tail -n 50 -- "$work/noctalia.log" "$XDG_CACHE_HOME/noctalia/noctalia.log" >&2
   fi
   "$launcher" stop >/dev/null 2>&1 || :
@@ -115,5 +116,7 @@ noctalia msg color-scheme-set builtin Noctalia
 cli apply-static "$red"; sleep 1
 is_current "$blue"
 [[ "$(noctalia msg config-get wallpaper.enabled)" == false ]]
-umbriel layers --json | jq -e '[.[]|select(.namespace=="bgpicker:wallpaper" and .mapped)]|length==1' >/dev/null
+backgrounds(){ umbriel layers --json | jq -e --argjson n "$1" '[.[]|select(.mapped and .layer=="background")]|length==$n' >/dev/null; }
+retry backgrounds 1
+cli stop; retry backgrounds 0
 echo 'PASS: real Noctalia Material color changed, startup recovered, stable video/layered posters, fixed palette preserved; only BgPicker renders its wallpaper.'

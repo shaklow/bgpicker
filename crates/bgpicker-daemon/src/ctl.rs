@@ -1973,12 +1973,46 @@ impl Drop for StartupPlaceholderGuard {
     }
 }
 
+// Keep a race-free handle to *the server we are stopping*, not a name or a PID
+// that might be reused. No signals are sent. A stopped IPC listener does not
+// prove the Wayland/FFmpeg process or its wallpaper surface has disappeared.
+fn daemon_peer_pidfd(socket: &Path) -> Option<OwnedFd> {
+    let stream = std::os::unix::net::UnixStream::connect(socket).ok()?;
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: Linux supplies one ucred for the open local Unix socket.
+    let ok = unsafe {
+        libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(), &mut len)
+    };
+    if ok != 0 || cred.pid <= 0 || cred.uid != unsafe { libc::geteuid() }
+        || cred.pid as u32 == std::process::id()
+    {
+        return None;
+    }
+    // SAFETY: syscall takes a positive kernel-supplied peer PID and zero flags.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, cred.pid, 0u32) };
+    // SAFETY: a non-negative result is the newly opened, owned descriptor.
+    (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as i32) })
+}
+
 fn stop_daemon_if_live(client: &IpcClient) -> Result<bool, String> {
     if !is_daemon_live(client) {
         return Ok(false);
     }
+    let peer = daemon_peer_pidfd(client.socket_path());
     call_checked(client, &Request::Stop)?;
     let deadline = Instant::now() + Duration::from_secs(5);
+    if let Some(fd) = peer {
+        while Instant::now() < deadline {
+            let mut poll = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: poll refers to the open pidfd above; there is one entry.
+            let n = unsafe { libc::poll(&mut poll, 1, 100) };
+            if n > 0 && poll.revents & (libc::POLLIN | libc::POLLHUP) != 0 { return Ok(true); }
+            if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted { break; }
+        }
+        return Err("the old BgPicker renderer has not exited; not starting a competing renderer".into());
+    }
     while Instant::now() < deadline {
         if !is_daemon_live(client) {
             return Ok(true);
