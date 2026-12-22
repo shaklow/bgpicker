@@ -17,7 +17,9 @@ optdepends=('umbriel: Wayland session for drawing wallpapers; its CLI is used by
             'noto-fonts-cjk: Chinese, Japanese and Korean picker text')
 provides=("bgpicker=$pkgver")
 conflicts=(bgpicker)
-options=('!debug')
+# rustc uses LLVM's linker; GCC slim-LTO objects for the C FFmpeg shim
+# cannot be read by lld. Keep the distro's remaining hardening flags.
+options=('!debug' '!lto')
 _commit=89055d3ff0ddfd19701cf06ce9656b3ee4353c55
 # Fixed source archive and checksums (never a mutable branch archive).
 source=("bgpicker-$_commit.tar.gz::https://codeload.github.com/shaklow/bgpicker/tar.gz/$_commit" USAGE.md UPSTREAM-NOTICE)
@@ -33,12 +35,14 @@ prepare() {
 build() {
     cd "$srcdir/bgpicker-$_commit"
     export BGPICKER_SYSTEM_ASSETS=/usr/share/bgpicker
+    export CFLAGS="${CFLAGS:-} -fno-lto"
     cargo build --frozen --release --workspace
 }
 
 check() {
     cd "$srcdir/bgpicker-$_commit"
     export BGPICKER_SYSTEM_ASSETS=/usr/share/bgpicker
+    export CFLAGS="${CFLAGS:-} -fno-lto"
     EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --frozen --workspace -- --test-threads=1
     python -m unittest discover -s tests
 }
