@@ -4,7 +4,7 @@
 
 ## Pacman 安装包（推荐）
 
-在 [Arch 包构建](https://github.com/shaklow/bgpicker/actions/workflows/arch-package.yml?query=branch%3Aumbriel-arm64) 中下载最近成功运行的 `aarch64-pacman`（Erhai）或 `x86_64-pacman` 产物。解压 ZIP，先 `sha256sum -c SHA256SUMS`，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。无需克隆源码、使用 FEX 或运行 `deploy.sh`。这是独立实验包，不会启用软件源或替换 Denial FFmpeg。安装后用 `bgpicker` 代替下文的 `./bgpicker.sh`，个人媒体放在 `${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}`。详见 [安装、依赖和卸载](packaging/arch/USAGE.md) 与 [PKGBUILD](packaging/arch/PKGBUILD)。
+已配置 [myarchrepo](https://github.com/shaklow/my-arch-repo) 的系统使用 `sudo pacman -Syu myarchrepo/bgpicker-umbriel` 安装双架构签名包。想单独测试构建产物，可在 [Arch 包构建](https://github.com/shaklow/bgpicker/actions/workflows/arch-package.yml?query=branch%3Aumbriel-arm64) 中下载最近成功运行的 `aarch64-pacman`（Erhai）或 `x86_64-pacman` 产物。解压 ZIP，先 `sha256sum -c SHA256SUMS`，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。无需克隆源码、使用 FEX 或运行 `deploy.sh`。CI ZIP 是未签名的构建输入，不等同于正式源的签名包。两种方式都不会替你启用软件源或替换 Denial FFmpeg。安装后用 `bgpicker` 代替下文的 `./bgpicker.sh`，个人媒体放在 `${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}`。详见 [安装、依赖和卸载](packaging/arch/USAGE.md) 与 [PKGBUILD](packaging/arch/PKGBUILD)。
 
 ## 从源码安装（Arch Linux / Arch Linux ARM）
 

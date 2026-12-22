@@ -1,9 +1,12 @@
 # BgPicker for Umbriel：Arch 软件包
 
-下载自己架构的 CI 产物，解压下载的 ZIP 后在同一目录运行 `sha256sum -c SHA256SUMS`，
-确认 OK，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。这是实验包，不在正式源，
-没有仓库签名；校验和是文件完整性检查，不是软件包签名。不要关闭 pacman 的签名检查，
-不要用 `--nodeps`。遇到签名策略或 ABI 不兼容就先停下，而不是强行替换系统包。
+已配置 [myarchrepo](https://github.com/shaklow/my-arch-repo) 的 Arch Linux / Arch Linux ARM
+系统请使用 `sudo pacman -Syu myarchrepo/bgpicker-umbriel`。两个架构由仓库原有密钥签名，
+R2 为主镜像，GitHub 为备用。安装不会自动启用该源。
+
+CI 也提供测试构建；它们是未签名的输入，不是仓库发行包。需要单独检查时，下载自己架构的
+ZIP，解压并运行 `sha256sum -c SHA256SUMS`。不要关闭 pacman 签名检查或使用 `--nodeps`；
+签名、依赖或 ABI 不匹配时先取消安装。
 
 安装不会启动服务、改 Noctalia/Umbriel 或写入 HOME。软件包使用五个 `/usr/bin/bgpicker*`
 原生程序及启动器 `/usr/bin/bgpicker`，不需要源码。旧手动安装在 `~/.local/bin`
@@ -19,7 +22,7 @@ bgpicker status --no-start
 ```
 
 默认媒体目录分别为上述三个用户目录，也可用 `bgpicker config init` 创建用户配置，
-在 `[paths]` 中指定自己的目录。安装不包含示例插画，分层场景由用户提供。
+在 `[paths]` 中指定自己的目录。默认与自定义根目录都递归查找图片和视频；重新打开选择器即可刷新。同名文件按相对路径区分，分层场景可放在子分类中，但其图层不会拆成散图。安装不包含示例插画，分层场景由用户提供。
 `/usr/share/doc/bgpicker-umbriel/examples/umbriel.toml` 仅供手动参考。卸载前先
 `bgpicker stop`，再 `sudo pacman -R bgpicker-umbriel`；个人媒体和配置会保留。
 不要对系统包运行源码仓库的 uninstall.sh。没有必要重启系统。

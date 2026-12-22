@@ -1,7 +1,7 @@
 # Arch package for the experimental Umbriel port. Builds as an ordinary user.
 pkgname=bgpicker-umbriel
 pkgver=0.1.0.umbriel1
-pkgrel=2
+pkgrel=3
 pkgdesc="Native Umbriel wallpaper daemon, video renderer and picker"
 arch=(aarch64 x86_64)
 url=https://github.com/shaklow/bgpicker
@@ -21,10 +21,10 @@ conflicts=(bgpicker)
 # rustc uses LLVM's linker; GCC slim-LTO objects for the C FFmpeg shim
 # cannot be read by lld. Keep the distro's remaining hardening flags.
 options=('!debug' '!lto')
-_commit=7d102bef8b19829b9141d73eb4538f833516aa6d
+_commit=bc454d92d35fb86baed4f6934cf468f129d3301b
 # Fixed source archive and checksums (never a mutable branch archive).
 source=("bgpicker-$_commit.tar.gz::https://codeload.github.com/shaklow/bgpicker/tar.gz/$_commit" USAGE.md UPSTREAM-NOTICE)
-sha256sums=('86020246e872bede4b3f283e46cd4dc38803aee205d7dce635f48f994336bd38' '91f286a59f96122c584e56a04090bfbc2a89355bcefc21758258cde10a0dff26' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
+sha256sums=('f888299ac250887d884c160545cc64df3bef242871312e314ae19f5201dca3cd' 'aac933b64abc4e831fd56f0f91bb71821d000e0bd6d64fb5167237ac6b1f8706' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
 
 prepare() {
     cd "$srcdir/bgpicker-$_commit"
