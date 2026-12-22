@@ -23,10 +23,12 @@ if cmd == "config-get":
 elif cmd == "color-scheme-get":
     print((p/"scheme").read_text())
 elif cmd == "wallpaper-get":
-    print((p/"current").read_text() if (p/"current").exists() else "")
+    f = p/("override" if args and (p/"override").exists() else "current")
+    print(f.read_text() if f.exists() else "")
 elif cmd == "wallpaper-set" and len(args) == 1:
     assert Path(args[0]).is_absolute() and Path(args[0]).is_file(), args
     (p/"current").write_text(args[0])
+    (p/"override").unlink(missing_ok=True)
     with (p/"history").open("a") as f: f.write(json.dumps(args) + "\\n")
     print("ok")
 else: sys.exit(2)
@@ -107,6 +109,19 @@ class PaletteTests(unittest.TestCase):
         self.send("static", media, 2)
         self.quiesce()
         self.assertEqual(self.history(), [str(alias)])
+
+    def test_default_matches_but_preexisting_monitor_override_is_refreshed(self):
+        umbriel = self.bin/"umbriel"
+        umbriel.write_text("#!/usr/bin/env python3\nprint(" + repr('[{"name":"DP-1","enabled":true}]') + ")\n")
+        umbriel.chmod(0o755)
+        (self.d/"current").write_text(str(self.blue))
+        (self.d/"override").write_text(str(self.red))
+        self.send("static", self.blue, 1)
+        self.wait(lambda: self.history() == [str(self.blue)])
+        self.assertFalse((self.d/"override").exists())
+        self.send("static", self.blue, 2)
+        self.quiesce()
+        self.assertEqual(self.history(), [str(self.blue)])
 
     def test_late_start_and_quick_switch_never_restores_old_request(self):
         (self.d/"offline").touch()

@@ -104,6 +104,28 @@ def policy():
     return None if active is None else active.split()[:1] == ["wallpaper"]
 
 
+def different_output(image):
+    # A former per-monitor provider can leave an override even when the default
+    # is already correct. A global wallpaper-set updates all connected monitors.
+    # Ask only on the dedupe path; ordinary switches need no output enumeration.
+    try:
+        result = subprocess.run(["umbriel", "outputs", "--json"], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                timeout=2, check=True)
+        outputs = json.loads(result.stdout)
+        for item in outputs if isinstance(outputs, list) else []:
+            if not isinstance(item, dict) or not item.get("enabled"):
+                continue
+            name = item.get("name")
+            if isinstance(name, str) and name and not re.search(r"\s", name):
+                old = msg("wallpaper-get", name)
+                if old is not None and old != image:
+                    return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return False
+
+
 def digest(kind, paths):
     h = hashlib.sha256(("bgpicker-noctalia-poster-v1:" + kind).encode())
     for p in paths:
@@ -201,7 +223,7 @@ def drain(fd):
                     current = msg("wallpaper-get")
                     if current is None:
                         retry = True
-                    elif current != str(image) and read(work).get("seq") == seq:
+                    elif (current != str(image) or different_output(str(image))) and read(work).get("seq") == seq:
                         # Theme/renderer can change while FFmpeg prepares a poster.
                         allow = policy()
                         retry = allow is None or (allow and read(work).get("seq") == seq

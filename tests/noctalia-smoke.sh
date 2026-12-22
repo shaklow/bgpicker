@@ -85,6 +85,13 @@ cli apply-static "$unusual"
 alias_points_to(){ local path; path=$(current); [[ -L "$path" && "$path" -ef "$unusual" ]]; }
 retry alias_points_to
 cli apply-static "$blue"; retry is_current "$blue"
+# A per-output override from a previous wallpaper tool wins over the default.
+output=$(umbriel outputs --json | jq -er 'map(select(.enabled)) | first.name')
+noctalia msg wallpaper-set "$output" "$red"
+is_current "$blue"; test "$(noctalia msg wallpaper-get "$output")" = "$red"
+cli apply-static "$blue"
+monitor_blue(){ [[ "$(noctalia msg wallpaper-get "$output")" == "$blue" ]]; }
+retry monitor_blue
 # A real fixed preset must stay fixed even when the media changes.
 noctalia msg color-scheme-set builtin Noctalia
 [[ "$(noctalia msg color-scheme-get)" == "builtin Noctalia" ]]
