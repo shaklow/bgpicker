@@ -6,6 +6,7 @@
 
 pub mod ipc;
 pub mod render;
+mod scroll;
 pub mod state;
 pub mod text;
 pub mod thumbs;

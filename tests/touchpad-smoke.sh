@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Only invoked inside umbriel-smoke.sh's newly created disposable HOME/compositor.
+set -euo pipefail
+work=$1; root=$2; launcher=$3
+[[ "$HOME" == "$work/home" && "$XDG_RUNTIME_DIR" == "$work/run" && "$XDG_STATE_HOME" == "$work/state" ]]
+[[ ${WLR_BACKENDS:-} == headless && -z ${DISPLAY:-} && "$WAYLAND_DISPLAY" != */* ]]
+[[ "$UMBRIEL_SOCKET" == "$XDG_RUNTIME_DIR/umbriel-$WAYLAND_DISPLAY.sock" && -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]
+export BGPICKER_TEST_PRIVATE_DISPLAY="$WAYLAND_DISPLAY"
+source_dir="$root/tests/fixtures"
+probe_dir="$work/touchpad-test"; mkdir -p "$probe_dir"/{images,videos,layered} "$XDG_CONFIG_HOME/bgpicker"
+xml="$source_dir/wlr-virtual-pointer-unstable-v1.xml"
+wayland-scanner client-header "$xml" "$probe_dir/vptr.h"
+wayland-scanner private-code "$xml" "$probe_dir/vptr-protocol.c"
+cc -std=c11 -Wall -Wextra -Werror -I"$probe_dir" "$source_dir/touchpad-pointer.c" "$probe_dir/vptr-protocol.c" \
+   $(pkg-config --cflags --libs wayland-client) -o "$probe_dir/probe"
+cp -- "$root/tests/fixtures/blue.png" "$probe_dir/images/01.png"
+cp -- "$root/tests/fixtures/red-green.png" "$probe_dir/images/02.png"
+cp -- "$work/demo.mp4" "$probe_dir/videos/01.mp4"
+cat > "$XDG_CONFIG_HOME/bgpicker/config.toml" <<TOML
+[paths]
+wallpapers_dir = "$probe_dir/images"
+videos_dir = "$probe_dir/videos"
+layered_dir = "$probe_dir/layered"
+TOML
+cli(){ "$launcher" "$@"; }
+retry(){ for _ in {1..120}; do if "$@"; then return 0; fi; sleep .1; done; echo "timeout: $*" >&2; return 1; }
+state(){ cli status --no-start --json 2>/dev/null | jq -e "$1" >/dev/null; }
+overlay(){ umbriel layers --json | jq -e --argjson n "$1" '[.[] | select(.namespace == "bgpicker:overlay" and .mapped)] | length == $n' >/dev/null; }
+open(){ cli open; retry overlay 1; sleep .5; }
+confirm(){ wtype -s 150 -k Return; retry overlay 0; }
+cli apply-static "$probe_dir/images/01.png" --mode parallax
+retry state '.engine != "video" and (.currentWallpaper | endswith("/images/01.png"))'
+cli catalog | jq -e '([.images[].fileName]==["01.png","02.png"]) and ([.videos[].fileName]==["01.mp4"])' >/dev/null
+open
+"$probe_dir/probe" finger-right
+sleep .35; state '.engine != "video" and (.currentWallpaper | endswith("/images/01.png"))'
+confirm
+retry state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
+open; "$probe_dir/probe" finger-down
+sleep .6; state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
+confirm; retry state '.engine == "video" and (.currentVideo | endswith("/videos/01.mp4"))'
+open; "$probe_dir/probe" wheel-up
+sleep .6; state '.engine == "video"'
+confirm; retry state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
+cli stop
+echo 'PASS: real headless Wayland FINGER horizontal/vertical, axis_stop and mouse wheel browse; only Enter changes applied wallpaper.'

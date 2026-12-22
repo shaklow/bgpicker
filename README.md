@@ -6,6 +6,8 @@
 
 签名索引中已有此包时，已配置 [myarchrepo](https://github.com/shaklow/my-arch-repo) 的系统使用 `sudo pacman -Syu myarchrepo/bgpicker-umbriel` 安装双架构签名包。想单独测试构建产物，可在 [Arch 包构建](https://github.com/shaklow/bgpicker/actions/workflows/arch-package.yml?query=branch%3Aumbriel-arm64) 中下载最近成功运行的 `aarch64-pacman`（Erhai）或 `x86_64-pacman` 产物。解压 ZIP，先 `sha256sum -c SHA256SUMS`，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。无需克隆源码、使用 FEX 或运行 `deploy.sh`。CI ZIP 是未签名的构建输入，不等同于正式源的签名包。两种方式都不会替你启用软件源或替换 Denial FFmpeg。安装后用 `bgpicker` 代替下文的 `./bgpicker.sh`，个人媒体放在 `${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}`。详见 [安装、依赖和卸载](packaging/arch/USAGE.md) 与 [PKGBUILD](packaging/arch/PKGBUILD)。
 
+选择器内，触控板双指横滑浏览当前分类中的上一张/下一张，双指竖滑或鼠标滚轮切换静态、视频、分层分类。一次滑动只响应一个方向；抬指再滑可继续浏览。滑动不会应用壁纸，按 Enter 或点击卡片确认。
+
 ### 自动滚动版本和手动打包
 
 `umbriel-arm64` 每次推送都会按当前**准确提交**打包，不需要再改配方或提交版本号。以已发布的 `0.1.0.umbriel1-3` 为基准，此后每个第一父提交依次为 `-3.1`、`-3.2` 等；一次推送多个提交时只构建此次推送的分支头，所以可有跳号。相同 SHA 重跑不会重发版本或覆盖已发布文件。历史改写引起版本冲突时会停止；不要强推这个分支的发布历史。
