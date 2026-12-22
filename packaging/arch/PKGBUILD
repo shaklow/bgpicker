@@ -24,7 +24,7 @@ options=('!debug' '!lto')
 _commit=c7985571ee5d782399fa8e68280d8962839257a6
 # Fixed source archive and checksums (never a mutable branch archive).
 source=("bgpicker-$_commit.tar.gz::https://codeload.github.com/shaklow/bgpicker/tar.gz/$_commit" USAGE.md UPSTREAM-NOTICE)
-sha256sums=('89ac17d4183a3c2a4b03ef36efb5137736c33d5f7b537d7718126f8123e6f311' 'aac933b64abc4e831fd56f0f91bb71821d000e0bd6d64fb5167237ac6b1f8706' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
+sha256sums=('89ac17d4183a3c2a4b03ef36efb5137736c33d5f7b537d7718126f8123e6f311' 'c4e145b0c7fac1e18817c537a09d655aa651beec899598a0b6e4897b10533e4b' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
 
 prepare() {
     cd "$srcdir/bgpicker-$_commit"
@@ -60,6 +60,10 @@ package() {
     for name in simple_wallpaper.sh prepare_wallpaper.sh noctalia_palette.py; do
         install -Dm755 "$name" "$pkgdir/usr/share/bgpicker/$name"
     done
+    # The historical fixed archive predates this module; rolling recipes package their exact source.
+    if [[ -f lockscreen_preview.py ]]; then
+        install -Dm644 lockscreen_preview.py "$pkgdir/usr/share/bgpicker/lockscreen_preview.py"
+    fi
     install -Dm644 config.example.toml "$pkgdir/usr/share/bgpicker/config.example.toml"
     install -Dm644 examples/umbriel.toml "$pkgdir/usr/share/doc/$pkgname/examples/umbriel.toml"
     install -Dm644 "$srcdir/USAGE.md" "$pkgdir/usr/share/doc/$pkgname/README.md"

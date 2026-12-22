@@ -14,6 +14,12 @@ bin() {
     return 1
 }
 case "${1:-toggle}" in
+  lockscreen-path)
+    [[ $# == 1 ]] || { echo "Usage: bgpicker lockscreen-path" >&2; exit 2; }
+    real_dir="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")"
+    if [[ -x "$real_dir/noctalia_palette.py" ]]; then helper="$real_dir/noctalia_palette.py"
+    else helper="$real_dir/../share/bgpicker/noctalia_palette.py"; fi
+    exec "$helper" lockscreen-path ;;
   layered) shift; exec "$(bin bgpicker-layered "${BGPICKER_LAYERED:-}")" "$@" ;;
 esac
 ctl="$(bin bgpickerctl "${BGPICKERCTL:-}")"

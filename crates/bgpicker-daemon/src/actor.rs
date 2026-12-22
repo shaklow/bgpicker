@@ -1597,16 +1597,19 @@ impl ActorRunner {
         })
     }
 
-    /// Optional, one-way notification; renderer updates and animation frames never trigger it.
+    /// Optional palette and managed lock still. Animation, pointer and IPC focus frames never trigger it.
     fn notify_noctalia_palette(&self) {
         if std::env::var_os("WAYLAND_DISPLAY").is_none()
             || std::env::var_os("XDG_RUNTIME_DIR").is_none()
-            || std::env::var("BGPICKER_NOCTALIA_SYNC").as_deref() == Ok("0")
         {
             return;
         }
         let path_env = std::env::var_os("PATH").unwrap_or_default();
-        if !std::env::split_paths(&path_env).any(|dir| dir.join("noctalia").is_file()) {
+        let has_shell = std::env::split_paths(&path_env).any(|dir| dir.join("noctalia").is_file());
+        let palette = has_shell && std::env::var("BGPICKER_NOCTALIA_SYNC").as_deref() != Ok("0");
+        let preview = std::env::var("BGPICKER_LOCKSCREEN_SYNC")
+            .map(|value| value == "1").unwrap_or(palette);
+        if !palette && !preview {
             return;
         }
         let (kind, path) = match self.state.engine {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offer the current media to Noctalia v5's *external wallpaper* palette mode.
+"""Offer external palette media and an independent, persistent still for an opt-in lockscreen.
 
 No shell, config edits or screenshot polling. Actual drawing is BgPicker's job.
 One detached worker per Wayland display; requests are coalesced even across the
@@ -12,10 +12,12 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import time
+
+sys.dont_write_bytecode = True  # do not write into a source checkout on a path query
+import lockscreen_preview as managed
 
 
 def session():
@@ -54,7 +56,12 @@ def read(work):
 def submit(kind, media, seq):
     if kind not in ("static", "video", "layered"):
         return
-    if os.environ.get("BGPICKER_NOCTALIA_SYNC", "1") == "0" or not shutil.which("noctalia"):
+    palette, lock = managed.modes()
+    try:
+        preview = str(managed.preview_path()) if lock else None
+    except ValueError:
+        preview = None
+    if not (palette or preview):
         return
     work, _ = session()
     media = Path(media).resolve(strict=True)
@@ -64,7 +71,8 @@ def submit(kind, media, seq):
         if seq < read(work).get("seq", 0):  # A slower-starting older submitter.
             return
         tmp = work / "request.tmp"
-        tmp.write_text(json.dumps({"seq": seq, "kind": kind, "media": str(media)}))
+        tmp.write_text(json.dumps({"seq": seq, "kind": kind, "media": str(media),
+                                   "palette": palette, "preview": preview}))
         tmp.replace(work / "request.json")
         with (work / "worker").open("a+b") as lock:
             try:
@@ -134,41 +142,54 @@ def digest(kind, paths):
     return h.hexdigest()
 
 
-def picture(req, data):
+def media_inputs(req):
+    """Return a directly usable still, or the actual sources of a generated poster."""
     media, kind = Path(req["media"]), req["kind"]
     if kind == "static":
-        return media if media.is_file() else None
-    layers = []
-    if kind == "layered":
-        for n in ("preview-composite.jpg", "preview-composite.png", "00-original.jpg", "00-original.png"):
-            p = media / n
-            if p.is_file() and p.stat().st_size:
-                return p
-        layers = sorted(p for p in media.iterdir() if p.is_file()
-                        and re.match(r"^0[1-8]-", p.name) and p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg", ".bmp", ".gif"))
-        if not 2 <= len(layers) <= 8:
-            return None
-    key = digest(kind, layers or [media])
+        return (media, [media]) if media.is_file() else (None, [])
+    if kind == "video":
+        return None, [media] if media.is_file() else []
+    for n in ("preview-composite.jpg", "preview-composite.png", "00-original.jpg", "00-original.png"):
+        p = media / n
+        if p.is_file() and p.stat().st_size:
+            return p, [p]
+    layers = sorted(p for p in media.iterdir() if p.is_file() and re.match(r"^0[1-8]-", p.name)
+                    and p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg", ".bmp", ".gif"))
+    return None, layers if 2 <= len(layers) <= 8 else []
+
+
+def picture(req, data, *, limit=384, hint=None, inputs=None):
+    kind = req["kind"]
+    original, sources = media_inputs(req) if inputs is None else inputs
+    if original or not sources:
+        return original
+    # Keep the small v1 cache key compatible. Large derivatives live only in a
+    # private staging directory and are moved to a single current.png.
+    key = digest(kind, sources)
     data.mkdir(parents=True, exist_ok=True)
     target = data / (kind + "-" + key + ".png")
     if target.is_file() and target.stat().st_size:
         return target
     tmp = data / ("." + key + "." + str(os.getpid()) + ".tmp.png")
-    if kind == "video":
-        # One representative frame from a small batch, downscaled before selection.
-        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-               "-threads", "1", "-i", str(media), "-map", "0:v:0", "-an", "-sn", "-dn",
-               "-vf", "scale=384:384:force_original_aspect_ratio=decrease,thumbnail=12",
-               "-frames:v", "1", "-threads", "1", str(tmp)]
+    stdin = subprocess.DEVNULL
+    if hint is not None:
+        # Exact open PNG revision; never decode the same video twice just to take color.
+        hint.seek(0)
+        stdin = hint
+        cmd = ["magick", "-limit", "thread", "1", "PNG:-[0]", "-thumbnail", f"{limit}x{limit}>", "-strip", "PNG:-"]
+    elif kind == "video":
+        scale = f"scale=w='min(iw,{limit})':h='min(ih,{limit})':force_original_aspect_ratio=decrease"
+        cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
+               "-i", str(sources[0]), "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", scale + ",thumbnail=12",
+               "-frames:v", "1", "-threads", "1", "-f", "image2pipe", "-c:v", "png", "pipe:1"]
     else:
-        # Validated scenes have the same canvas; sample all layers in z-order.
         cmd = ["magick", "-limit", "thread", "1"]
-        for layer in layers:
-            cmd += ["(", str(layer) + "[0]", "-thumbnail", "384x384>", "+repage", ")"]
-        cmd += ["-background", "none", "-layers", "flatten", "-strip", str(tmp)]
+        for layer in sources:
+            cmd += ["(", str(layer) + "[0]", "-thumbnail", f"{limit}x{limit}>", "+repage", ")"]
+        cmd += ["-background", "none", "-layers", "flatten", "-strip", "PNG:-"]
     try:
-        r = subprocess.run(cmd, timeout=15, check=False, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with tmp.open("wb") as out:
+            r = subprocess.run(cmd, timeout=30, check=False, stdin=stdin, stdout=out, stderr=subprocess.DEVNULL)
         if r.returncode == 0 and tmp.is_file() and tmp.stat().st_size:
             os.replace(tmp, target)
             return target
@@ -202,8 +223,20 @@ def ipc_picture(path, data, work):
     return link
 
 
+@contextlib.contextmanager
+def current_guard(work, seq, unchanged):
+    with gate(work):
+        yield read(work).get("seq") == seq and unchanged()
+
+
 def drain(fd):
+    with contextlib.ExitStack() as handles:
+        drain_requests(fd, handles)
+
+
+def drain_requests(fd, handles):
     work, data = session()
+    pinned = None
     last_seq, deadline, delay = None, 0, 0.2
     while True:
         req = read(work)
@@ -212,12 +245,31 @@ def drain(fd):
             return
         if seq != last_seq:
             last_seq, deadline, delay = seq, time.monotonic() + 60, 0.2
+            handles.close()
+            pinned = None
+            if req.get("preview"):
+                try:
+                    inputs = media_inputs(req)
+                    if inputs[1]:
+                        source_kind = "lockscreen-png-v1:" + req["kind"]
+                        key = digest(source_kind, inputs[1])
+                        hold = managed.maintain(Path(req["preview"]), key, seq,
+                            lambda stage: picture(req, stage, limit=2560, inputs=inputs),
+                            lambda: current_guard(work, seq, lambda: digest(source_kind, inputs[1]) == key))
+                        if hold is not None:
+                            pinned = handles.enter_context(hold)
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass  # A broken image or unmanaged destination must not break the palette.
+        if read(work).get("seq") != seq:
+            continue  # a newer event arrived while rendering the lockscreen still
         retry = False
         try:
-            allow = policy()
+            allow = policy() if req.get("palette", True) else False
             retry = allow is None
             if allow:
-                image = picture(req, data)
+                image = picture(req, data, hint=pinned)
+                if image is None and pinned is not None:
+                    image = picture(req, data)  # optional preview cannot break palette-only fallback
                 image = ipc_picture(image, data, work) if image else None
                 if image:
                     current = msg("wallpaper-get")
@@ -245,7 +297,12 @@ def drain(fd):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:2] == ["_worker"] and len(sys.argv) == 3:
+        if sys.argv[1:] == ["lockscreen-path"]:
+            try:
+                print(managed.preview_path())
+            except ValueError as error:
+                sys.exit(str(error))
+        elif sys.argv[1:2] == ["_worker"] and len(sys.argv) == 3:
             drain(int(sys.argv[2]))
         elif len(sys.argv) in (4, 5) and sys.argv[1] == "submit":
             submit(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) == 5 else time.monotonic_ns())

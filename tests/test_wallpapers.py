@@ -304,6 +304,39 @@ int main(int argc, char **argv) {
         self.assertEqual((self.root / "home/.cache/current_swaybg_img").read_text(), prev_blur)
         self.run_command([str(PROJECT / "simple_wallpaper.sh"), "--stop"])
 
+    def test_native_startup_publishes_managed_lockscreen_in_simple_mode(self):
+        # The public CLI and simple-mode helper are real; only the display-facing
+        # commands are fixtures. Never attach to an existing compositor or daemon.
+        ctl = self.env.get("BGPICKER_TEST_NATIVE_CTL")
+        if not ctl:
+            ctl = next((str(p) for p in (PROJECT/"target/debug/bgpickerctl",PROJECT/"target/release/bgpickerctl")
+                        if p.is_file()),None)
+        if not ctl:
+            self.skipTest("native bgpickerctl unavailable")
+        self.mock_swaybg()
+        runtime=self.root/"isolated-runtime"; runtime.mkdir(mode=0o700)
+        self.env.update(BGPICKERCTL=ctl,BGPICKER_DIR=str(PROJECT),BGPICKER_NOCTALIA_SYNC="0",
+                        BGPICKER_LOCKSCREEN_SYNC="1",BGPICKER_LOCKSCREEN_DIR=str(self.root/"managed"),
+                        XDG_RUNTIME_DIR=str(runtime),WAYLAND_DISPLAY="disposable-test",
+                        BGPICKER_SOCKET=str(runtime/"daemon.sock"),BGPICKER_PICKER_SOCKET=str(runtime/"picker.sock"))
+        state=self.root/"state/bgpicker"; state.mkdir(parents=True)
+        (state/"engine").write_text("simple\n")
+        (state/"current_wallpaper").write_text(str(self.original)+"\n")
+        launch=str(PROJECT/"bgpicker.sh")
+        out=Path(self.run_command([launch,"lockscreen-path"]).stdout.rstrip("\n"))
+        self.assertEqual(out,self.root/"managed/current.png")
+        self.run_command([launch,"startup"])
+        for _ in range(120):
+            if out.is_file(): break
+            time.sleep(.025)
+        self.assertTrue(out.is_file())
+        fmt=["magick","identify","-format","%wx%h",str(out)]
+        self.assertEqual(self.run_command(fmt).stdout,"128x96")
+        before=out.stat().st_ino
+        self.run_command([launch,"startup"])
+        self.assertEqual(out.stat().st_ino,before)
+        self.run_command([str(PROJECT/"simple_wallpaper.sh"),"--stop"])
+
     def test_bgpicker_sh_engine_mode_and_native_picker(self):
         self.mock_ctl_and_qs()
         state = self.root / "state/bgpicker"

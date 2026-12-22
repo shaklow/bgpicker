@@ -47,7 +47,7 @@ sudo pacman -S --needed imagemagick noto-fonts-cjk python util-linux swaybg
 ## 首次运行
 
 1. 如果在用 Noctalia，请在 **设置 → 壁纸 → 常规**关闭“启用”，或自行在 **Noctalia** 配置的 `[wallpaper]` 下设 `enabled = false`。这只关它的壁纸，不必停掉 Shell、面板或通知；BgPicker 不替你改它，否则两个背景会相互遮盖。[Noctalia 官方说明](https://docs.noctalia.dev/noctalia/v5.8.0/getting-started/faq/)
-   如果要让面板、通知等**继续跟壁纸取色**，在 Noctalia 的主题设置中选“壁纸”（`[theme] source = "wallpaper"`），壁纸渲染开关仍保持关闭。BgPicker 会通过官方 `noctalia msg wallpaper-set` 只提供取色素材：图片用原图，视频只生成一次代表帧，分层场景用场景预览或各层的合成图；启动恢复时也会同步。它不会替你开启主题、切走固定配色或改配置。升级后可用 `bgpicker stop && bgpicker startup` 重启旧守护进程，不必重启系统。若旧版进程未退出，不要再启动一个，注销并重新登录 Umbriel 即可。在要诊断的会话中用 `noctalia msg wallpaper-get` 查看实际取色路径，用 `noctalia msg color-scheme-get` 查看活动配色。将 `BGPICKER_NOCTALIA_SYNC=0` 传给 BgPicker 可禁用联动。
+   如果要让面板、通知等**继续跟壁纸取色**，在 Noctalia 的主题设置中选“壁纸”（`[theme] source = "wallpaper"`），壁纸渲染开关仍保持关闭。BgPicker 会通过官方 `noctalia msg wallpaper-set` 只提供取色素材：图片用原图，视频只生成一次代表帧，分层场景用场景预览或各层的合成图；启动恢复时也会同步。它不会替你开启主题、切走固定配色或改配置。升级后可用 `bgpicker stop && bgpicker startup` 重启旧守护进程，不必重启系统。若旧版进程未退出，不要再启动一个，注销并重新登录 Umbriel 即可。在要诊断的会话中用 `noctalia msg wallpaper-get` 查看实际取色路径，用 `noctalia msg color-scheme-get` 查看活动配色。将 `BGPICKER_NOCTALIA_SYNC=0` 传给 BgPicker 会关闭联动，见下节的独立锁屏开关。
 2. 将图片放入 `wallpapers/`，视频放入 `dynamic/`（也可以用绝对路径）。在 **Umbriel 会话**中试：
    ```sh
    ./bgpicker.sh apply-static "/绝对路径/图片.jpg" --mode parallax
@@ -59,6 +59,16 @@ sudo pacman -S --needed imagemagick noto-fonts-cjk python util-linux swaybg
    `umbriel_connected: true`，并且 `outputs` 有自己的输出，才说明连接到了合成器。JSON 状态用 `./bgpicker.sh status --no-start --json`（字段 `umbrielConnected`）。不用视频时切回 `./bgpicker.sh engine full`；可单独试简洁模式 `./bgpicker.sh engine simple`（单个原版 swaybg，不会修改二进制）。分层素材用 `./bgpicker.sh engine layered ./layered/pastel-girls`。
 3. 需要开机恢复或快捷键，再手动合并 [Umbriel TOML 示例](examples/umbriel.toml) 中的键。在已有 `[general].autostart` 列表中**追加** `"bgpickerctl startup"`，不要覆盖已有的 `noctalia` 等条目。若 `~/.local/bin` 不在会话 PATH 中，改用绝对路径。加键前检查有无冲突，然后 `umbriel config validate`。自启动从下次登录起生效。`./deploy.sh --start` 是一次性的显式启动，不会写自启动。
 4. 退出用 `./bgpicker.sh stop`；撤销时删掉自己加的启动项、恢复 Noctalia 的壁纸开关。`./uninstall.sh` 只移除本 checkout 的链接；`--purge-data` 显式清除 BgPicker 的设置、缓存和状态，不删源码或个人媒体。
+
+## 锁屏壁纸跟随（Noctalia v5）
+
+桌面仍由 BgPicker 渲染，保留 Noctalia 的 `[wallpaper] enabled = false`。在已经安装 Noctalia 的会话里，更新后先运行 `bgpicker stop && bgpicker startup`，再选一次壁纸。运行 `bgpicker lockscreen-path`（源码版 `./bgpicker.sh lockscreen-path`）可打印这张**专属、持久**的 PNG 的准确绝对路径；查询本身不启动服务、不创建文件。一般是 `~/.local/state/bgpicker/lockscreen/current.png`。
+
+**只需设置一次：**在 [Noctalia 设置 → 锁屏 → 自定义壁纸](https://docs.noctalia.dev/noctalia/v5.8.0/lockscreen/) 选择该 PNG，也可以自己将命令输出的**绝对路径**填入现有 `[lockscreen].wallpaper`。原来的自定义壁纸不会被替换或删除，BgPicker 不修改任何 Noctalia 配置。想恢复就把这一项改回以前的路径。若你已主动使用 Noctalia 的“模糊桌面截图”背景，该模式优先于自定义壁纸；此功能不会改变它、认证、模糊强度或转场设置。
+
+静态图片保留原图像素与分辨率（动画图片取首帧）；视频为稳定代表帧，分层场景优先用作者预览、否则合成所有图层，生成的代表图最长边 2560 像素且不放大小图。切换和会话恢复时异步原子更新，不截屏、不逐帧写入。固定面板配色也可使用；锁屏图与取色文件不是同一路径。已锁定的画面不会被强制重绘，正常解锁并结束锁屏组件编辑器后，**下次锁屏**重新读取新图。
+
+`BGPICKER_LOCKSCREEN_SYNC=0` 仅停止生成锁屏图，最后一张会保留；`BGPICKER_NOCTALIA_SYNC=0` 保留旧行为，默认停用两者；需要仅保留本地锁屏图时同时指定 `BGPICKER_LOCKSCREEN_SYNC=1`。没有安装 Noctalia 时默认不生成，可用 `BGPICKER_LOCKSCREEN_SYNC=1` 显式启用。可在启动 BgPicker 前将 `BGPICKER_LOCKSCREEN_DIR` 设为绝对的专用私有目录（新的目录，或权限 0700 的空目录）；输出始终是其中的 `current.png`。不要指定照片目录或已有自定义图片。查询路径和启动守护进程应使用相同的环境。多个独立会话若需要不同的锁屏图，可各用一个专用目录。BgPicker 自身不向登录界面或其他用户同步。
 
 ## 自定义目录与子目录
 

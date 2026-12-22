@@ -50,7 +50,7 @@ class PaletteTests(unittest.TestCase):
         self.env = dict(os.environ, HOME=str(self.d), XDG_RUNTIME_DIR=str(self.runtime),
                         XDG_STATE_HOME=str(self.d / "state"), WAYLAND_DISPLAY="wayland-test",
                         FAKE_NOCTALIA=str(self.d), PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
-                        BGPICKER_NOCTALIA_SYNC="1")
+                        BGPICKER_NOCTALIA_SYNC="1", BGPICKER_LOCKSCREEN_SYNC="0")
         self.set_policy()
         self.blue = self.d / "blue [one] $accent;test.png"
         self.red = self.d / "red.png"

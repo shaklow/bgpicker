@@ -35,6 +35,9 @@ Noctalia 的主题设置中选择“壁纸”（`[theme] source = "wallpaper"`�
 如果旧版提示守护进程未退出，先注销并重新登录 Umbriel，不要反复启动另一个实例。
 `noctalia msg wallpaper-get` 显示当前取色图片，`noctalia msg color-scheme-get` 检查配色源。
 
+
+**锁屏跟随（独立于面板取色）：**选一次壁纸，再运行 `bgpicker lockscreen-path`。在 Noctalia 的设置 → 锁屏 → 自定义壁纸中选择打印的绝对路径；保持桌面壁纸功能关闭。默认文件是 `${XDG_STATE_HOME:-~/.local/state}/bgpicker/lockscreen/current.png`。静态图片保留原分辨率，视频取稳定代表帧，分层取预览或合成图；在切换和恢复时原子更新。固定主题也可用。不会修改既有锁屏、认证、模糊或转场选项；主动启用的 Noctalia 桌面截图背景优先。下次锁屏读取新图，不在已锁定时强制刷新。可用 `BGPICKER_LOCKSCREEN_SYNC=0` 单独停用或设置 `BGPICKER_LOCKSCREEN_DIR` 为自己的绝对专用目录。
+
 FFmpeg 依赖校验解码库实际的 SONAME；当前 Erhai 的 ffmpeg-denial 提供 ffmpeg 及对应
 libavcodec、libavformat、libavutil、libswscale。软件包不绑定某个驱动/解码后端。
 如果 pacman 提议移除 ffmpeg-denial 或关键库 ABI 不匹配，请取消，检查包版本或重建。

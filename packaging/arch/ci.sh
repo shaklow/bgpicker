@@ -73,6 +73,7 @@ pacman -U --noconfirm "$pkg"
 test "$(pacman -Q "$provider")" = "$ffs"
 pacman -Qkk bgpicker-umbriel
 test -x /usr/share/bgpicker/noctalia_palette.py
+test -r /usr/share/bgpicker/lockscreen_preview.py
 test -s /usr/share/doc/bgpicker-umbriel/README.md
 test -s /usr/share/doc/bgpicker-umbriel/examples/umbriel.toml
 for exe in bgpicker bgpickerctl bgpicker-daemon bgpicker-picker bgpicker-layered bgpicker-splash; do
@@ -89,6 +90,8 @@ runuser -u builder -- env -i HOME=/tmp/personal PATH=/usr/bin XDG_DATA_HOME=/tmp
     mkdir -p wallpapers dynamic; : > simple_wallpaper.sh
     /usr/bin/bgpicker config path | grep -Fx "config_file: $HOME/.config/bgpicker/config.toml"
     /usr/bin/bgpicker config dump --json | jq -e --arg root "$XDG_DATA_HOME/bgpicker" ".paths | .wallpapers_dir == (\$root + \"/wallpapers\") and .videos_dir == (\$root + \"/dynamic\") and .layered_dir == (\$root + \"/layered\")"
+    /usr/bin/bgpicker lockscreen-path | grep -Fx "$HOME/.local/state/bgpicker/lockscreen/current.png"
+    test ! -e "$HOME/.local/state/bgpicker/lockscreen"
     /usr/bin/bgpicker config init
     /usr/bin/bgpicker config check
     if /usr/bin/bgpicker status --no-start; then exit 1; fi

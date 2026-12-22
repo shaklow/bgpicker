@@ -7,9 +7,13 @@ export XDG_CURRENT_DESKTOP=Umbriel XDG_SESSION_TYPE=wayland
 # Only the isolated shell sees this config. Production never writes it.
 mkdir -p "$XDG_CONFIG_HOME/noctalia" "$XDG_CONFIG_HOME/bgpicker" "$work/media/相册 A/deep" "$work/media/scenes/分类/test/inside" "$work/videos/A" "$work/videos/B"
 probe="$work/material-primary.txt"
+managed=$("$launcher" lockscreen-path)
+[[ "$managed" == "$work/state/bgpicker/lockscreen/current.png" ]]
 cat >"$XDG_CONFIG_HOME/noctalia/config.toml" <<TOML
 [wallpaper]
 enabled = false
+[lockscreen]
+wallpaper = "$managed"
 [theme]
 source = "wallpaper"
 wallpaper_scheme = "m3-content"
@@ -137,4 +141,5 @@ is_current "$blue"
 backgrounds(){ umbriel layers --json | jq -e --argjson n "$1" '[.[]|select(.mapped and (.namespace=="bgpicker:wallpaper" or .namespace=="noctalia-wallpaper" or .namespace=="swaybg"))]|length==$n' >/dev/null; }
 retry backgrounds 1
 cli stop; retry backgrounds 0
+bash "$root/tests/lockscreen-smoke.sh" "$work" "$launcher"
 echo 'PASS: real Noctalia Material color changed, startup recovered, stable video/layered posters, fixed palette preserved; only BgPicker renders its wallpaper.'
