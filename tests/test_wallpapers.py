@@ -92,6 +92,8 @@ if "-d" in args:
             path = bin_dir / name
             path.write_text(body)
             path.chmod(0o755)
+        # A real target/debug binary may already exist in CI; exercise only this controller stub.
+        self.env["BGPICKERCTL"] = str(bin_dir / "bgpickerctl")
 
     def mock_swaybg(self):
         bin_dir = self.root / "bin"
@@ -102,6 +104,9 @@ if "-d" in args:
         self.env["MOCK_SWAYBG_PID"] = str(self.root / "swaybg.pids")
         self.addCleanup(self.stop_mock_swaybg)
 
+        umbriel = bin_dir / "umbriel"
+        umbriel.write_text('#!/bin/sh\ntest "$*" = "outputs --json"\n')
+        umbriel.chmod(0o755)
         stub_src = self.root / "swaybg_stub.c"
         stub_src.write_text(
             r"""

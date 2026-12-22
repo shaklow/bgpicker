@@ -46,6 +46,10 @@ if [[ "${1:-}" == --stop ]]; then
     exit 0
 fi
 
+command -v umbriel >/dev/null && umbriel outputs --json >/dev/null || {
+    echo "BgPicker: not connected to Umbriel; no wallpaper was changed." >&2; exit 1;
+}
+
 [[ $# -le 1 ]] || { echo "Usage: $0 [image_path | --stop]" >&2; exit 1; }
 
 exec 9>"$CACHE/switch.lock"

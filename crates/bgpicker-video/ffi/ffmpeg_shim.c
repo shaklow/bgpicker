@@ -605,7 +605,16 @@ int bgv_decode_next(
                 src_frame = dec->sw_frame;
             }
 
+            /* FFmpeg can negotiate a software format even after a hardware device opened.
+             * Let auto reopen cleanly in software, but never claim a hardware-only success. */
+            const int hardware_frame = desc && (desc->flags & AV_PIX_FMT_FLAG_HWACCEL);
+            if (!hardware_frame && dec->hw_device_type != AV_HWDEVICE_TYPE_NONE && !dec->decoded_any_hw_frame) {
+                av_frame_unref(dec->frame);
+                write_err(err_buf, err_buf_len, "decoder negotiated software frames", 0);
+                return BGV_STEP_HW_ERROR;
+            }
             ret = export_cpu_frame(dec, src_frame, out_frame, alloc_fn, alloc_user_data, err_buf, err_buf_len);
+            if (ret == 0 && !hardware_frame) out_frame->backend_kind = BGV_BACKEND_SOFTWARE;
             av_frame_unref(dec->sw_frame);
             av_frame_unref(dec->frame);
             return ret == 0 ? BGV_STEP_FRAME : BGV_STEP_ERROR;

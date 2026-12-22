@@ -24,7 +24,7 @@ sudo pacman -S --needed imagemagick noto-fonts-cjk python util-linux swaybg
 
 ## 首次运行
 
-1. 如果在用 Noctalia，请在 **设置 → 壁纸 → 常规**关闭“启用”，或自行在 **Noctalia** 配置的 `[wallpaper]` 下设 `enabled = false`。这只关它的壁纸，不必停掉 Shell、面板或通知；BgPicker 不替你改它，否则两个背景会相互遮盖。[Noctalia 官方说明](https://docs.noctalia.dev/noctalia/getting-started/faq/)
+1. 如果在用 Noctalia，请在 **设置 → 壁纸 → 常规**关闭“启用”，或自行在 **Noctalia** 配置的 `[wallpaper]` 下设 `enabled = false`。这只关它的壁纸，不必停掉 Shell、面板或通知；BgPicker 不替你改它，否则两个背景会相互遮盖。[Noctalia 官方说明](https://docs.noctalia.dev/noctalia/v5.8.0/getting-started/faq/)
 2. 将图片放入 `wallpapers/`，视频放入 `dynamic/`（也可以用绝对路径）。在 **Umbriel 会话**中试：
    ```sh
    ./bgpicker.sh apply-static "/绝对路径/图片.jpg" --mode parallax
@@ -40,7 +40,7 @@ sudo pacman -S --needed imagemagick noto-fonts-cjk python util-linux swaybg
 ## 视差、概览与视频的边界
 
 - [Umbriel IPC](https://docs.noctalia.dev/umbriel/ipc/)：从 `$UMBRIEL_SOCKET` 或 `$XDG_RUNTIME_DIR/umbriel-$WAYLAND_DISPLAY.sock` 订阅 `windows/workspaces/outputs/overview`。使用字符串 ID、每屏活动工作区、工作区本地焦点和原生 `column`；同列的标签只计一次。老版本缺少列号时才按平铺窗口的目标 `x` 推断。焦点进入浮动窗口时保留上一平铺列；非滚动布局或无有效数据时居中。IPC 重新建立时替换旧状态。这是焦点驱动的平滑过渡，不是对触摸滚动逐帧跟手的保证。
-- [Umbriel 工作区概览](https://docs.noctalia.dev/umbriel/workspaces/overview/)：通过 `[overview].background_blur`、`workspace_wallpaper` 控制合成器效果。旧版独立 backdrop 的 CLI/状态仅为兼容保留，不能独立控制 Umbriel 缩略图或模糊强度。
+- [Umbriel 工作区概览](https://github.com/noctalia-dev/umbriel/blob/6290de3d7139ea18f082d043b81ceafe4a7bfc0d/docs/user/workspaces-overview.md)：通过 `[overview].background_blur`、`workspace_wallpaper` 控制合成器效果。旧版独立 backdrop 的 CLI/状态仅为兼容保留，不能独立控制 Umbriel 缩略图或模糊强度。
 - ARM64 是本地 CPU 架构，不代表设备拥有特定解码接口。默认 `[video].hw_accel = "auto"`：有 FFmpeg 可用的 VA-API 时尝试硬解，没有则可回落软件解码。Erhai 可在确认自己的 Iris VA-API 后端与目标编码兼容后使用；`BGPICKER_VAAPI_DEVICE=/dev/dri/renderD…` 可在**启动守护进程前**指定实际渲染节点。强制 `vaapi` 与 `software` 用于对照；强制 VA-API 不等于可回退。daemon 日志中的 `video decoder:` 显示解码器实际选择。当前渲染通路是 FFmpeg 硬解/软解后经 CPU 可见像素上传 GLES，不宣称 VA-API 零拷贝或直接对接 Denial 的 V4L2 M2M。建议先用 1080p/30 H.264 验证；144 Hz 桌面不要求视频以 144 fps 解码。
 - 原动画与渲染器沿用上游。ARM64 编译或 QEMU 测试不等于在 OPD2413 的硬解、旋转、休眠唤醒、多屏或 120/144 Hz 帧率验收。请对照下列检查，勿将 CI 的软件渲染当作平板上的性能结果。
 

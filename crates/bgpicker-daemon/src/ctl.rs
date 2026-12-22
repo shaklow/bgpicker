@@ -888,8 +888,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
             let path = crate::layered::Scene::load_for_project(&project_dir, &layered_dir, &resolved_input)?.path;
             ensure_daemon_live(&client, &paths, &project_dir, true)?;
             call_checked(&client, &Request::ApplyLayered { path, only_if_active: false })?;
-            if current != EngineKind::Layered {
-            }
             retire_simple_layers_best_effort(current == EngineKind::Simple, &paths, &project_dir);
             Ok(None)
         }
@@ -1144,8 +1142,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
                     };
                     ensure_daemon_live(&client, &paths, &project_dir, true)?;
                     call_checked(&client, &Request::SetEngine { engine: daemon_action })?;
-                    if target == EngineKind::Layered {
-                    }
                     retire_simple_layers_best_effort(
                         current == EngineKind::Simple,
                         &paths,

@@ -229,6 +229,28 @@ impl UmbrielClientConfig {
             )
         })
     }
+    /// Verify a documented query before any live wallpaper surface is created.
+    pub fn verify_session(&self) -> io::Result<()> {
+        let mut stream = UnixStream::connect(&self.socket_path)?;
+        let timeout = Some(Duration::from_secs(2));
+        stream.set_write_timeout(timeout)?;
+        stream.set_read_timeout(timeout)?;
+        stream.write_all(b"{\"cmd\":\"workspaces\"}\n")?;
+        let mut line = Vec::new();
+        BufReader::new(stream)
+            .take(MAX_SNAPSHOT as u64)
+            .read_until(b'\n', &mut line)?;
+        if line.last() == Some(&b'\n')
+            && serde_json::from_slice::<serde_json::Value>(&line)
+                .is_ok_and(|v| v.get("ok").is_some_and(|ws| ws.is_array()))
+        {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected workspaces reply",
+        ))
+    }
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             socket_path: path.into(),

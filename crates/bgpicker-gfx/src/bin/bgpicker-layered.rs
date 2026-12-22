@@ -207,7 +207,11 @@ fn run(options: Options) -> Result<(), String> {
         let duration = options.duration;
         Some(UmbrielWatcher::spawn(config, move |connected, state| {
             if !connected {
-                previous.clear();
+                for (name, _) in previous.drain() {
+                    let _ = handle.send(RenderCommand::SetProgress {
+                        output: Some(name), progress: 0.5, duration_ms: Some(duration),
+                    });
+                }
                 return;
             }
             for name in state

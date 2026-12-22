@@ -89,6 +89,10 @@ fn resolve_in_process_splash(opts: &DaemonOptions) -> Option<StartupSplashSpec> 
 impl DaemonInstance {
     /// Starts the live daemon backed by Wayland+EGL (`GfxRendererBackend`) and FFmpeg (`RealVideoBackend`).
     pub fn start_live(opts: DaemonOptions) -> Result<Self, String> {
+        // Check the selected session *before* creating any Wayland surfaces. A generic
+        // WAYLAND_DISPLAY alone must not claim another compositor's desktop background.
+        let cfg = UmbrielClientConfig::from_env().map_err(|e| format!("not an Umbriel session: {e}"))?;
+        cfg.verify_session().map_err(|e| format!("cannot verify Umbriel IPC at {}: {e}", cfg.socket_path.display()))?;
         let splash = resolve_in_process_splash(&opts);
         trace_startup("splash_resolved", format_args!("enabled={}", splash.is_some()));
         let renderer: Arc<dyn RendererBackend> =
