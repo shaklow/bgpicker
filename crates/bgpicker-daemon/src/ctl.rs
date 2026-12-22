@@ -45,16 +45,6 @@ pub enum PickerAction {
 }
 
 impl PickerAction {
-    fn qs_ipc_method(&self) -> &'static str {
-        match self {
-            Self::Toggle => "toggle",
-            Self::Open => "open",
-            Self::Close => "close",
-            Self::Next => "cycleNext",
-            Self::Prev => "cyclePrevious",
-        }
-    }
-
     fn picker_command(&self) -> PickerCommand {
         match self {
             Self::Toggle => PickerCommand::Toggle,
@@ -774,7 +764,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
             if persisted.engine == EngineKind::Simple {
                 cleanup_stale_startup_placeholders(&paths);
                 close_picker_best_effort(&paths);
-                stop_quickshell_best_effort(&project_dir);
                 if let Some(wp) = persisted.current_wallpaper.filter(|p| p.is_file()) {
                     let canonical = fs::canonicalize(&wp).unwrap_or(wp);
                     run_simple_wallpaper(&project_dir, &canonical)?;
@@ -862,7 +851,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
         }
         CtlCommand::Stop => {
             close_picker_best_effort(&paths);
-            stop_quickshell_best_effort(&project_dir);
             cleanup_stale_startup_placeholders(&paths);
             stop_simple_wallpaper_best_effort(&project_dir);
             if stop_daemon_if_live(&client)? {
@@ -901,7 +889,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
             ensure_daemon_live(&client, &paths, &project_dir, true)?;
             call_checked(&client, &Request::ApplyLayered { path, only_if_active: false })?;
             if current != EngineKind::Layered {
-                stop_quickshell_best_effort(&project_dir);
             }
             retire_simple_layers_best_effort(current == EngineKind::Simple, &paths, &project_dir);
             Ok(None)
@@ -1143,7 +1130,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
                 if target == EngineKind::Simple {
                     let wp = resolve_current_wallpaper(&client, &paths, &project_dir)?;
                     close_picker_best_effort(&paths);
-                    stop_quickshell_best_effort(&project_dir);
                     run_simple_wallpaper(&project_dir, &wp)?;
                     atomic_write_text(&paths.engine_file(), EngineKind::Simple.as_str())
                         .map_err(|e| e.to_string())?;
@@ -1159,7 +1145,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
                     ensure_daemon_live(&client, &paths, &project_dir, true)?;
                     call_checked(&client, &Request::SetEngine { engine: daemon_action })?;
                     if target == EngineKind::Layered {
-                        stop_quickshell_best_effort(&project_dir);
                     }
                     retire_simple_layers_best_effort(
                         current == EngineKind::Simple,
@@ -1221,31 +1206,6 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
             Ok(Some(json))
         }
         CtlCommand::Picker { action } => {
-            if use_quickshell_picker()
-                && current_engine_state(&client, &paths)? != EngineKind::Layered
-            {
-                if !matches!(action, PickerAction::Close) {
-                    ensure_daemon_live(&client, &paths, &project_dir, false)?;
-                }
-                let qs_dir = qs_project_dir(&project_dir);
-                ensure_quickshell_running(&qs_dir)?;
-                let status = Command::new("qs")
-                    .args([
-                        "ipc",
-                        "-p",
-                        &qs_dir.to_string_lossy(),
-                        "call",
-                        "wallpaperCarousel",
-                        action.qs_ipc_method(),
-                    ])
-                    .status()
-                    .map_err(|e| format!("failed to execute qs ipc: {e}"))?;
-                if !status.success() {
-                    return Err(format!("qs ipc exited with status {status}"));
-                }
-                return Ok(None);
-            }
-
             if !matches!(action, PickerAction::Close) {
                 ensure_daemon_live(&client, &paths, &project_dir, false)?;
             }
@@ -1340,10 +1300,6 @@ fn format_human_status(st: &DaemonStatus) -> String {
         st.busy,
         st.outputs.len(),
     )
-}
-
-fn use_quickshell_picker() -> bool {
-    matches!(env::var("BGPICKER_USE_QS").as_deref(), Ok("1"))
 }
 
 pub fn resolve_picker_binary() -> PathBuf {
@@ -1487,73 +1443,6 @@ fn ensure_daemon_live(
         "timed out waiting for bgpicker-daemon socket at {}",
         paths.daemon_socket_path().display()
     ))
-}
-
-fn qs_project_dir(project_dir: &Path) -> PathBuf {
-    let archived = project_dir.join("legacy").join("qml");
-    if archived.join("shell.qml").is_file() {
-        archived
-    } else {
-        project_dir.to_path_buf()
-    }
-}
-
-fn is_quickshell_running(project_dir: &Path) -> bool {
-    let qs_dir = qs_project_dir(project_dir);
-    Command::new("qs")
-        .args(["ipc", "-p", &qs_dir.to_string_lossy(), "show"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-fn ensure_quickshell_running(project_dir: &Path) -> Result<(), String> {
-    let qs_dir = qs_project_dir(project_dir);
-    if is_quickshell_running(&qs_dir) {
-        return Ok(());
-    }
-    let mut cmd = Command::new("qs");
-    cmd.args(["-p", &qs_dir.to_string_lossy(), "-n", "-d"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to launch qs picker: {e}"))?;
-
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        if is_quickshell_running(&qs_dir) {
-            return Ok(());
-        }
-        if let Ok(Some(status)) = child.try_wait() {
-            return Err(format!("qs picker exited early with {status}"));
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-    Err("timed out waiting for qs picker IPC".into())
-}
-
-fn stop_quickshell_best_effort(project_dir: &Path) {
-    let qs_dir = qs_project_dir(project_dir);
-    if !is_quickshell_running(&qs_dir) {
-        return;
-    }
-    let _ = Command::new("qs")
-        .args(["kill", "-p", &qs_dir.to_string_lossy()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
 }
 
 fn simple_script_path(project_dir: &Path) -> PathBuf {
@@ -2161,15 +2050,7 @@ fn execute_clear_cache(
         if closed_native {
             lines.push("picker: closed".into());
         }
-        if is_quickshell_running(project_dir) {
-            stop_quickshell_and_wait(project_dir);
-            if use_quickshell_picker() {
-                ensure_quickshell_running(project_dir)?;
-                lines.push("qs picker: restarted".into());
-            } else {
-                lines.push("qs picker: stopped".into());
-            }
-        } else if !closed_native {
+        if !closed_native {
             lines.push("picker: not running".into());
         }
     }
@@ -2187,17 +2068,6 @@ fn call_clear_cache(client: &IpcClient) -> Result<ClearCacheReport, String> {
     match resp.data {
         Some(ResponseData::CacheCleared(report)) => Ok(report),
         _ => Err("daemon returned unexpected clear-cache payload".into()),
-    }
-}
-
-fn stop_quickshell_and_wait(project_dir: &Path) {
-    stop_quickshell_best_effort(project_dir);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
-        if !is_quickshell_running(project_dir) {
-            return;
-        }
-        thread::sleep(Duration::from_millis(50));
     }
 }
 

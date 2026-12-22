@@ -1,0 +1,13 @@
+# Optional settings for ~/.config/umbriel/config.toml, NOT installed automatically.
+# Merge the keys into the existing tables. Do not replace general.autostart:
+# append "bgpickerctl startup" to your existing array; example:
+# [general]
+# autostart = ["noctalia", "bgpickerctl startup"]
+# Use the absolute path to bgpickerctl if ~/.local/bin isn't on Umbriel's PATH.
+
+[keybinds]
+"Mod+N" = "spawn bgpickerctl picker toggle"
+
+[overview]
+background_blur = true
+workspace_wallpaper = true

@@ -85,7 +85,7 @@ impl RealVideoBackend {
         }
     }
 
-    fn ensure_started(&self, overview_open: bool) -> Result<(), String> {
+    fn ensure_started(&self, _overview_open: bool) -> Result<(), String> {
         let mut guard = self.inner.lock().expect("video backend mutex poisoned");
         if guard.is_some() {
             return Ok(());
@@ -123,11 +123,11 @@ impl RealVideoBackend {
             prefer_dmabuf: false,
             cpu_format: CpuPixelFormat::Nv12,
             sw_threads: cfg_video.sw_threads as usize,
-            vaapi_device: None,
+            vaapi_device: std::env::var("BGPICKER_VAAPI_DEVICE").ok().filter(|s| !s.is_empty()),
             looping: true,
-            overview_open,
+            overview_open: false,
             min_ready_frames: 2,
-            backdrop_seed_frames: 4,
+            backdrop_seed_frames: 0,
             pace_frames: true,
             buffer_pool_size: cfg_video.buffer_pool_size.clamp(3, 32) as usize,
             frame_callback: Some(Arc::new(move |_target| {
@@ -201,7 +201,6 @@ impl VideoBackend for RealVideoBackend {
             let mut guard = self.inner.lock().expect("video backend mutex poisoned");
             let st = guard.as_mut().expect("ensured started");
             st.active_path = None;
-            st.player.set_overview_open(overview_open);
             st.player.open(path)
         };
 
@@ -214,6 +213,9 @@ impl VideoBackend for RealVideoBackend {
 
             if snap.stream_id == stream_id {
                 if snap.ready {
+                    if let Some(info) = &snap.stream_info {
+                        eprintln!("bgpicker-video decoder: {:?} ({} {}x{} at {:.2} fps)", info.backend, info.codec_name, info.width, info.height, info.fps);
+                    }
                     break;
                 }
                 if snap.state == PlaybackState::Error {
@@ -285,11 +287,8 @@ impl VideoBackend for RealVideoBackend {
         }
     }
 
-    fn set_overview_open(&self, open: bool) {
-        if let Some(st) = self.inner.lock().expect("video backend mutex poisoned").as_ref() {
-            st.player.set_overview_open(open);
-        }
-    }
+    // Umbriel mirrors the one real wallpaper surface in its overview.
+    fn set_overview_open(&self, _open: bool) {}
 
     fn is_playing_path(&self, path: &Path) -> bool {
         let guard = self.inner.lock().expect("video backend mutex poisoned");

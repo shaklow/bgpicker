@@ -1373,7 +1373,7 @@ fn ctl_simple_mode_lifecycle_rules_headless() {
     assert_eq!(PersistedState::load(&paths).engine, EngineKind::Full);
     assert!(run_ctl(&["status", "--no-start"]).status.success());
 
-    // Rule (3) success case: `engine simple` stops qs, runs simple_wallpaper.sh WHILE daemon is live,
+    // Rule (3) success case: `engine simple` leaves qs untouched, runs simple_wallpaper.sh WHILE daemon is live,
     // persists engine=simple, then stops bgpicker-daemon cleanly.
     write_simple_script(0);
     fs::write(&qs_alive, "1").unwrap();
@@ -1382,7 +1382,7 @@ fn ctl_simple_mode_lifecycle_rules_headless() {
     assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
     daemon_thread.join().unwrap();
 
-    assert!(!qs_alive.exists(), "expected qs to be stopped");
+    assert!(qs_alive.exists(), "Umbriel-only picker must not stop unrelated Quickshell processes");
     assert!(!sock.exists(), "expected daemon socket to be removed");
     assert!(!run_ctl(&["status", "--no-start"]).status.success());
     assert_eq!(PersistedState::load(&paths).engine, EngineKind::Simple);
@@ -2512,11 +2512,11 @@ except FileNotFoundError:
                 .ok()
         })
         .collect();
-    assert_eq!(spawned_pids.len(), 2, "expected front + back placeholder spawns: {swaybg_text}");
+    assert_eq!(spawned_pids.len(), 1, "expected only the Umbriel foreground placeholder: {swaybg_text}");
     assert!(
         swaybg_text.contains(img_wp.to_str().unwrap())
-            && swaybg_text.contains(blur_wp.to_str().unwrap()),
-        "expected both wallpaper and cached blur placeholders: {swaybg_text}"
+            && !swaybg_text.contains(blur_wp.to_str().unwrap()),
+        "expected wallpaper without a second blur placeholder: {swaybg_text}"
     );
     for pid in spawned_pids {
         let alive = unsafe { libc::kill(pid, 0) == 0 };
@@ -2525,7 +2525,7 @@ except FileNotFoundError:
 
     let trace = fs::read_to_string(&ipc_trace).unwrap();
     assert!(
-        trace.contains("startup_seed|front=True|back=True"),
+        trace.contains("startup_seed|front=True|back=False"),
         "expected placeholders alive during startup_seed: {trace}"
     );
     assert!(
@@ -3043,8 +3043,8 @@ if os.path.exists(sock_path):
         "expected --fg-bin <splash_bin> in startup args, events:\n{events}"
     );
     assert!(
-        events.contains("--fg-image ") && events.contains("--bg-image "),
-        "expected --fg-image and --bg-image in startup args, events:\n{events}"
+        events.contains("--fg-image ") && !events.contains("--bg-image "),
+        "expected only foreground image in Umbriel startup args, events:\n{events}"
     );
     assert!(
         !paths.startup_placeholder_front_pid_file().exists(),

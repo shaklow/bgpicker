@@ -55,6 +55,7 @@ wheel_threshold = 40.0
 
 [video]
 # Supported: auto | cuda-first | cuda | vaapi | software (BGPICKER_VIDEO_HW env overrides)
+# On AArch64 retain auto for software fallback. Optionally select a render node via BGPICKER_VAAPI_DEVICE.
 hw_accel = "auto"
 buffer_pool_size = 8
 sw_threads = 0

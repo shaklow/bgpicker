@@ -1,4 +1,4 @@
-"""Exercise blur cache generation, dual-swaybg simple mode, and bgpickerctl shims."""
+"""Exercise blur cache generation, single-surface Umbriel simple mode, and bgpickerctl shims."""
 import json
 import os
 from pathlib import Path
@@ -247,32 +247,20 @@ int main(int argc, char **argv) {
         missing = self.run_command([str(PROJECT / "prepare_wallpaper.sh")], check=False)
         self.assertNotEqual(missing.returncode, 0)
 
-    def test_simple_wallpaper_dual_swaybg_lifecycle_and_stop(self):
+    def test_simple_wallpaper_unmodified_single_swaybg_lifecycle_and_stop(self):
         self.mock_swaybg()
         state = self.root / "state/bgpicker"
         cache = self.root / "cache/bgpicker"
 
         self.run_command([str(PROJECT / "simple_wallpaper.sh"), str(self.original)])
 
-        patched = cache / "swaybg-front"
-        self.assertTrue(patched.is_file())
-        patched_bytes = patched.read_bytes()
-        self.assertEqual(patched_bytes.count(b"bgpick-fg\0"), 1)
-        self.assertEqual(patched_bytes.count(b"wallpaper\0"), 0)
-
+        self.assertFalse((cache / "swaybg-front").exists())
+        self.assertFalse((state / "simple-back.pid").exists())
         resolved_first = str(self.original.resolve())
-        blur_first = Path((self.root / "home/.cache/current_swaybg_img").read_text().strip())
-        self.assertTrue(blur_first.is_file())
         self.assertEqual((state / "current_wallpaper").read_text(), resolved_first + "\n")
-
         front_pid1 = int((state / "simple-front.pid").read_text().split()[0])
-        back_pid1 = int((state / "simple-back.pid").read_text().split()[0])
         self.assertTrue(self.pid_alive(front_pid1))
-        self.assertTrue(self.pid_alive(back_pid1))
-
-        calls = self.read_calls()
-        self.assertIn(["wallpaper", ["-i", str(blur_first), "-m", "fill"]], calls)
-        self.assertIn(["bgpick-fg", ["-i", resolved_first, "-m", "fill"]], calls)
+        self.assertEqual(self.read_calls(), [["wallpaper", ["-i", resolved_first, "-m", "fill"]]])
 
         # Switching to a second wallpaper retires the old pair and updates state atomically
         second = self.root / "second.png"
@@ -280,17 +268,13 @@ int main(int argc, char **argv) {
         self.run_command([str(PROJECT / "simple_wallpaper.sh"), str(second)])
 
         self.assertTrue(self.wait_pid_dead(front_pid1))
-        self.assertTrue(self.wait_pid_dead(back_pid1))
         front_pid2 = int((state / "simple-front.pid").read_text().split()[0])
-        back_pid2 = int((state / "simple-back.pid").read_text().split()[0])
         self.assertTrue(self.pid_alive(front_pid2))
-        self.assertTrue(self.pid_alive(back_pid2))
         self.assertEqual((state / "current_wallpaper").read_text(), str(second.resolve()) + "\n")
 
         # --stop stops both managed swaybg processes cleanly and is idempotent
         self.run_command([str(PROJECT / "simple_wallpaper.sh"), "--stop"])
         self.assertTrue(self.wait_pid_dead(front_pid2))
-        self.assertTrue(self.wait_pid_dead(back_pid2))
         self.assertFalse((state / "simple-front.pid").exists())
         self.assertFalse((state / "simple-back.pid").exists())
         self.run_command([str(PROJECT / "simple_wallpaper.sh"), "--stop"])
@@ -301,23 +285,21 @@ int main(int argc, char **argv) {
         self.run_command([str(PROJECT / "simple_wallpaper.sh"), str(self.original)])
 
         front_pid1 = int((state / "simple-front.pid").read_text().split()[0])
-        back_pid1 = int((state / "simple-back.pid").read_text().split()[0])
         prev_wp = (state / "current_wallpaper").read_text()
         prev_blur = (self.root / "home/.cache/current_swaybg_img").read_text()
 
         second = self.root / "second.png"
         self.run_command(["magick", "-size", "128x96", "xc:green", str(second)])
-        fail_env = dict(self.env, MOCK_SWAYBG_FAIL_FRONT="1")
+        fail_env = dict(self.env, MOCK_SWAYBG_FAIL="1")
         res = self.run_command([str(PROJECT / "simple_wallpaper.sh"), str(second)], env=fail_env, check=False)
         self.assertNotEqual(res.returncode, 0)
 
         self.assertTrue(self.pid_alive(front_pid1))
-        self.assertTrue(self.pid_alive(back_pid1))
         self.assertEqual((state / "current_wallpaper").read_text(), prev_wp)
         self.assertEqual((self.root / "home/.cache/current_swaybg_img").read_text(), prev_blur)
         self.run_command([str(PROJECT / "simple_wallpaper.sh"), "--stop"])
 
-    def test_bgpicker_sh_engine_mode_and_qs_fallback(self):
+    def test_bgpicker_sh_engine_mode_and_native_picker(self):
         self.mock_ctl_and_qs()
         state = self.root / "state/bgpicker"
         state.mkdir(parents=True)
@@ -368,17 +350,9 @@ int main(int argc, char **argv) {
         self.assertIn(["bgpickerctl", ["stop"]], calls)
         self.assertFalse(any(c[0] == "qs" and "-d" in c[1] for c in calls))
 
-        # Legacy BGPICKER_USE_QS=1 fallback points at legacy/qml and keeps stop cleanup.
-        qs_env = dict(self.env, BGPICKER_USE_QS="1", MOCK_ENGINE_STATUS="full")
-        self.run_command([str(PROJECT / "bgpicker.sh"), "toggle"], env=qs_env)
-        self.run_command([str(PROJECT / "bgpicker.sh"), "next"], env=qs_env)
-        self.run_command([str(PROJECT / "bgpicker.sh"), "engine", "simple"], env=dict(qs_env, MOCK_ENGINE_STATUS="simple"))
-        self.assertFalse((self.root / "qs.alive").exists())
-
-        calls = self.read_calls()
-        qs_dir = str(PROJECT / "legacy/qml")
-        self.assertIn(["qs", ["ipc", "-p", qs_dir, "call", "wallpaperCarousel", "toggle"]], calls)
-        self.assertIn(["qs", ["ipc", "-p", qs_dir, "call", "wallpaperCarousel", "cycleNext"]], calls)
+        # Carrying an upstream legacy environment into Umbriel must not launch another UI.
+        self.run_command([str(PROJECT / "bgpicker.sh"), "toggle"], env=dict(self.env, BGPICKER_USE_QS="1"))
+        self.assertNotIn("qs", {c[0] for c in self.read_calls()})
 
 
 if __name__ == "__main__":
