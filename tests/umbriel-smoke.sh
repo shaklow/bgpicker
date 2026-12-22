@@ -63,6 +63,7 @@ cli stop
 echo 'PASS: real Umbriel socket + Wayland surfaces, single wallpaper, static/video, picker, overview.'
 
 if [[ ${BGPICKER_TEST_NOCTALIA:-0} == 1 ]]; then
+  bash "$root/tests/touchpad-smoke.sh" "$work" "$root" "$launcher"
   unset BGPICKER_NOCTALIA_SYNC BGPICKER_LOCKSCREEN_SYNC BGPICKER_LOCKSCREEN_DIR
   dbus-run-session -- bash "$root/tests/noctalia-smoke.sh" "$work" "$root" "$launcher"
 fi

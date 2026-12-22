@@ -2,6 +2,7 @@
 //!
 //! Mirrors `Carousel.qml`, `CarouselMedia.js`, `SkewSelector.qml`, and `BgPicker.qml`.
 
+use crate::scroll::{Browse, Gesture};
 use bgpicker_core::{
     CatalogEntry, EngineKind, TRANSITION_CHOICES, TransitionType, VideoMode, WallpaperMode,
 };
@@ -289,6 +290,16 @@ pub enum PickerInput {
     PointerWheel {
         dx: f32,
         dy: f32,
+    },
+    /// Continuous Wayland motion, after applying the compositor's scroll direction once.
+    /// Stops are per axis; a zero-motion frame can terminate a gesture.
+    PointerSmooth {
+        time_ms: u32,
+        dx: f32,
+        dy: f32,
+        stop_x: bool,
+        stop_y: bool,
+        needs_idle_fallback: bool,
     },
     SetCatalog {
         images: Vec<CatalogEntry>,
@@ -746,6 +757,7 @@ pub struct PickerUi {
 
     // Vertical page switch state
     wheel_accum: f32,
+    smooth_scroll: Gesture,
     page_animating: bool,
     page_progress: AnimFloat,
     page_direction: f32,
@@ -821,6 +833,7 @@ impl PickerUi {
             pending_pick_path: None,
             confirm_elapsed_s: 0.0,
             wheel_accum: 0.0,
+            smooth_scroll: Gesture::default(),
             page_animating: false,
             page_progress: AnimFloat::new(1.0),
             page_direction: -1.0,
@@ -1262,6 +1275,8 @@ impl PickerUi {
                 self.handle_pointer_warp(x, y);
             }
             PickerInput::PointerLeave => {
+                self.smooth_scroll = Gesture::default();
+                self.wheel_accum = 0.0;
                 self.handle_pointer_leave();
             }
             PickerInput::PointerPress { x, y, button } => {
@@ -1279,7 +1294,24 @@ impl PickerUi {
                     self.handle_left_click(x, y, &mut actions);
                 }
             }
+            PickerInput::PointerSmooth { time_ms, dx, dy, stop_x, stop_y, needs_idle_fallback } => {
+                self.wheel_accum = 0.0;
+                let browse = self.smooth_scroll.frame(
+                    time_ms, [dx, dy], [stop_x, stop_y], needs_idle_fallback, self.config.wheel_threshold,
+                );
+                // Consume the gesture even while blocked; its tail must not leak into another page.
+                if self.visible && !self.closing && self.confirming_index.is_none() && !self.left_button_down
+                    && !self.drag_started && !self.page_animating && self.page_cooldown_s <= 0.0
+                {
+                    match browse {
+                        Some(Browse::Item(n)) => self.step_selection(n),
+                        Some(Browse::Page(forward)) => self.step_page(forward),
+                        None => {}
+                    }
+                }
+            }
             PickerInput::PointerWheel { dx: _, dy } => {
+                self.smooth_scroll = Gesture::default();
                 if !self.visible
                     || self.closing
                     || self.confirming_index.is_some()
@@ -1947,6 +1979,7 @@ impl PickerUi {
         self.outgoing_page = None;
         self.page_progress.snap(1.0);
         self.wheel_accum = 0.0;
+        self.smooth_scroll = Gesture::default();
         self.panel_progress.snap(0.0);
         self.panel_progress
             .set_target(1.0, PANEL_OPEN_DURATION_S, EasingKind::OutCubic);

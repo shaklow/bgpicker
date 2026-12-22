@@ -2068,3 +2068,47 @@ fn pointer_warp_keeps_carousel_drag_and_velocity_continuous_across_edges() {
         "releasing slowly after PointerWarp must snap to nearest card ({expected_nearest}), not trigger a giant warp flick"
     );
 }
+
+#[test]
+fn wayland_paired_touch_axes_browse_and_only_enter_applies() {
+    use bgpicker_picker::wayland::picker_axis_input;
+    use smithay_client_toolkit::seat::pointer::AxisScroll;
+    use wayland_client::protocol::wl_pointer::AxisSource;
+    let mut ui = setup_open_ui();
+    let frame = |t: u32, x: f64, y: f64, stop: bool| picker_axis_input(t,
+        &AxisScroll { absolute: x, stop, ..Default::default() },
+        &AxisScroll { absolute: y, stop, ..Default::default() }, Some(AxisSource::Finger)).unwrap();
+    for (t,x,y,end) in [(1,25.,3.,false),(2,22.,5.,false),(3,20.,60.,false),(4,0.,0.,true)] {
+        assert!(ui.handle_input(frame(t,x,y,end)).is_empty());
+    }
+    assert_eq!(ui.page(), Page::Static);
+    assert_eq!(ui.current_entry().unwrap().file_name, "gamma_sunset.webp");
+    assert!(ui.handle_input(frame(5,3.,42.,true)).is_empty());
+    assert_eq!(ui.page(), Page::Video);
+    let mut effects = Vec::new();
+    for _ in 0..50 { ui.tick(0.016, &mut effects); }
+    assert!(effects.is_empty());
+    let up = AxisScroll { absolute: -9., discrete: -1, value120: -120, ..Default::default() };
+    let event = picker_axis_input(200, &Default::default(), &up, Some(AxisSource::Wheel)).unwrap();
+    assert_eq!(event, PickerInput::PointerWheel { dx: 0., dy: 120. });
+    assert!(ui.handle_input(event).is_empty());
+    for _ in 0..50 { ui.tick(0.016, &mut effects); }
+    assert!(effects.is_empty());
+    assert_eq!(ui.page(), Page::Static);
+    assert_eq!(ui.current_entry().unwrap().file_name, "gamma_sunset.webp");
+    assert!(ui.handle_input(key(KeyCode::Enter)).is_empty());
+    for _ in 0..90 { ui.tick(0.016, &mut effects); }
+    assert!(effects.iter().any(|a| matches!(a, PickerActionOut::ApplyStatic(path) if path.ends_with("gamma_sunset.webp"))));
+}
+
+#[test]
+fn focus_leaving_or_mouse_input_discards_partial_finger_motion() {
+    let mut ui = setup_open_ui();
+    let f = |t| PickerInput::PointerSmooth { time_ms: t, dx: -23., dy: 0., stop_x: false, stop_y: false, needs_idle_fallback: false };
+    for event in [f(1), PickerInput::PointerLeave, f(2), PickerInput::PointerWheel { dx: 0., dy: 4. }, f(3)] {
+        assert!(ui.handle_input(event).is_empty());
+    }
+    assert_eq!(ui.current_index(), 1);
+    assert!(ui.handle_input(f(4)).is_empty());
+    assert_eq!(ui.current_index(), 2);
+}

@@ -44,7 +44,7 @@ use thiserror::Error;
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::wl_keyboard::WlKeyboard;
 use wayland_client::protocol::wl_output::{self, WlOutput};
-use wayland_client::protocol::wl_pointer::WlPointer;
+use wayland_client::protocol::wl_pointer::{AxisSource, WlPointer};
 use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
@@ -185,6 +185,30 @@ pub fn wayland_axis_to_qt_delta(axis: &AxisScroll) -> f32 {
     } else {
         -(axis.absolute as f32)
     }
+}
+
+/// Decode each SCTK axis frame once (absolute and value120 can describe the same motion).
+/// Finger axes use compositor-directed pixels, not the physical direction a second time.
+pub fn picker_axis_input(
+    time_ms: u32,
+    horizontal: &AxisScroll,
+    vertical: &AxisScroll,
+    source: Option<AxisSource>,
+) -> Option<PickerInput> {
+    let ticks = [horizontal, vertical].iter().any(|a| a.value120 != 0 || a.discrete != 0);
+    if matches!(source, Some(AxisSource::Wheel | AxisSource::WheelTilt)) || (source.is_none() && ticks) {
+        let dx = wayland_axis_to_qt_delta(horizontal);
+        let dy = wayland_axis_to_qt_delta(vertical);
+        return (dx != 0.0 || dy != 0.0).then_some(PickerInput::PointerWheel { dx, dy });
+    }
+    let dx = -(horizontal.absolute as f32);
+    let dy = -(vertical.absolute as f32);
+    (dx != 0.0 || dy != 0.0 || horizontal.stop || vertical.stop).then_some(
+        PickerInput::PointerSmooth {
+            time_ms, dx, dy, stop_x: horizontal.stop, stop_y: vertical.stop,
+            needs_idle_fallback: source != Some(AxisSource::Finger),
+        },
+    )
 }
 
 /// Translates an SCTK `xkbcommon` [`KeyEvent`] + [`Modifiers`] into a [`PickerInput`].
@@ -1742,16 +1766,10 @@ impl PointerHandler for PickerWaylandApp {
                     }
                 }
                 PointerEventKind::Axis {
-                    horizontal,
-                    vertical,
-                    ..
+                    time, horizontal, vertical, source,
                 } => {
-                    let dx = wayland_axis_to_qt_delta(&horizontal);
-                    let dy = wayland_axis_to_qt_delta(&vertical);
-                    if dx.abs() > 0.0 || dy.abs() > 0.0 {
-                        let actions = self
-                            .ui
-                            .handle_input(PickerInput::PointerWheel { dx, dy });
+                    if let Some(input) = picker_axis_input(time, &horizontal, &vertical, source) {
+                        let actions = self.ui.handle_input(input);
                         self.dispatch_ui_actions(actions);
                         handled_any = true;
                     }
