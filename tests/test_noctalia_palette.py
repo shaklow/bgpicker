@@ -93,6 +93,21 @@ class PaletteTests(unittest.TestCase):
         self.quiesce()
         self.assertEqual(self.history(), [str(self.blue)])
 
+    def test_lossy_whitespace_uses_original_image_under_unambiguous_alias(self):
+        media = self.d / "white  space\nand tab\t.png"
+        shutil.copyfile(self.blue, media)
+        self.send("static", media, 1)
+        self.wait(lambda: bool(self.history()))
+        alias = Path(self.history()[0])
+        self.assertTrue(alias.is_symlink())
+        self.assertEqual(alias.resolve(), media)
+        self.assertNotIn("  ", str(alias))
+        self.assertNotIn("\n", str(alias))
+        self.assertNotIn("\t", str(alias))
+        self.send("static", media, 2)
+        self.quiesce()
+        self.assertEqual(self.history(), [str(alias)])
+
     def test_late_start_and_quick_switch_never_restores_old_request(self):
         (self.d/"offline").touch()
         self.send("static", self.blue, 100)

@@ -32,6 +32,8 @@ def session():
     if work.is_symlink() or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077:
         raise ValueError("unsafe runtime directory")
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    if not state.is_absolute():
+        state = Path.home() / ".local/state"
     return work, state / "bgpicker/noctalia-palettes" / tag
 
 
@@ -153,6 +155,31 @@ def picture(req, data):
         tmp.unlink(missing_ok=True)
 
 
+def ipc_picture(path, data, work):
+    # v5 joins whitespace-separated IPC tokens with a single space. Ordinary
+    # spaces survive, but doubled spaces/tabs/newlines could name another file.
+    # A stable, private alias still points to the *original* full-resolution image.
+    def safe(p):
+        return not re.search(r"[\t\r\n\v\f]| {2,}| $", str(p))
+    if safe(path):
+        return path
+    base = data if safe(data) else work
+    if not safe(base):
+        return None
+    aliases = base / "aliases"
+    aliases.mkdir(parents=True, exist_ok=True)
+    ext = path.suffix.lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext):
+        ext = ".image"
+    link = aliases / (hashlib.sha256(os.fsencode(path)).hexdigest() + ext)
+    if not link.is_symlink() or os.readlink(link) != str(path):
+        tmp = aliases / ("." + str(os.getpid()) + ".link")
+        tmp.unlink(missing_ok=True)
+        tmp.symlink_to(path)
+        os.replace(tmp, link)
+    return link
+
+
 def drain(fd):
     work, data = session()
     last_seq, deadline, delay = None, 0, 0.2
@@ -169,16 +196,16 @@ def drain(fd):
             retry = allow is None
             if allow:
                 image = picture(req, data)
-                # Noctalia IPC is a text protocol. Never turn a newline-bearing
-                # file name into another command. Spaces are fine in one argv.
-                if image and not any(c in str(image) for c in "\r\n"):
+                image = ipc_picture(image, data, work) if image else None
+                if image:
                     current = msg("wallpaper-get")
                     if current is None:
                         retry = True
                     elif current != str(image) and read(work).get("seq") == seq:
                         # Theme/renderer can change while FFmpeg prepares a poster.
                         allow = policy()
-                        retry = allow is None or (allow and msg("wallpaper-set", str(image)) is None)
+                        retry = allow is None or (allow and read(work).get("seq") == seq
+                                                   and msg("wallpaper-set", str(image)) is None)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             pass  # Shell integration is optional; never break/apply a fallback wallpaper.
         if retry and time.monotonic() < deadline:

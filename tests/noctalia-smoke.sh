@@ -78,6 +78,13 @@ cli close
 noctalia msg wallpaper-set "$blue"; retry is_current "$blue"
 cli engine simple; retry is_current "$red"
 cli apply-static "$blue"; retry is_current "$blue"
+# The IPC text protocol normally folds double spaces. Its alias must still open
+# the exact original photo (not a distinct file with a single space).
+unusual="$work/two  spaces.png"; cp -- "$red" "$unusual"
+cli apply-static "$unusual"
+alias_points_to(){ local path; path=$(current); [[ -L "$path" && "$path" -ef "$unusual" ]]; }
+retry alias_points_to
+cli apply-static "$blue"; retry is_current "$blue"
 # A real fixed preset must stay fixed even when the media changes.
 noctalia msg color-scheme-set builtin Noctalia
 [[ "$(noctalia msg color-scheme-get)" == "builtin Noctalia" ]]
