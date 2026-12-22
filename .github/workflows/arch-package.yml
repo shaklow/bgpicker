@@ -133,6 +133,8 @@ jobs:
 
   release-input:
     name: Stage both tested packages for the signing repository
+    outputs:
+      published: ${{ steps.stage.outputs.published }}
     needs: [plan, package]
     if: needs.plan.outputs.state == 'ready' && github.repository == 'shaklow/bgpicker' && github.ref == 'refs/heads/umbriel-arm64' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
@@ -145,9 +147,35 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Publish immutable signed-feed inputs (not a stable upstream release)
+        id: stage
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           EXPECTED_PACKAGE_VERSION: ${{ needs.plan.outputs.version }}
           EXPECTED_ARCHIVE_SHA256: ${{ needs.plan.outputs.archive_sha256 }}
         run: bash packaging/arch/stage-release.sh
+
+  notify-feed:
+    name: Notify the dedicated BgPicker importer
+    needs: release-input
+    if: github.repository == 'shaklow/bgpicker' && github.ref == 'refs/heads/umbriel-arm64' && needs.release-input.outputs.published == 'true'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 3
+    steps:
+      # No checkout or third-party action receives the cross-repository token.
+      # A missing/expired token must not turn a tested release into a failed
+      # build: the central signed feed still imports it on its regular schedule.
+      - name: Request a BgPicker-only import on the signing repository
+        env:
+          GH_TOKEN: ${{ secrets.BGPICKER_FEED_DISPATCH_TOKEN }}
+        run: |
+          set -eu
+          if [[ -n "${GH_TOKEN:-}" ]] && gh api --silent --method POST \
+              repos/shaklow/my-arch-repo/actions/workflows/bgpicker-import.yml/dispatches \
+              -f ref=main -f "inputs[source_run_id]=$GITHUB_RUN_ID"; then
+            echo "Requested the BgPicker-only import; signing remains in my-arch-repo." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Immediate import was not requested. Check BGPICKER_FEED_DISPATCH_TOKEN. The six-hour central import remains active."
+            echo "Immediate handoff unavailable; the tested package is available for the normal feed poll." >> "$GITHUB_STEP_SUMMARY"
+          fi

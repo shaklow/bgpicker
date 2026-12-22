@@ -46,3 +46,9 @@ ARM64 构建不证明 Iris 硬解、旋转/休眠或 120/144 Hz 性能均已通�
 从源码构建：切到源码仓库的 `packaging/arch` 目录，先安装 base-devel 和 PKGBUILD
 列出的构建、测试依赖，再用普通用户运行 `makepkg -s`。不要用 root 运行 makepkg。
 源码固定到不可变的提交，Cargo.lock 锁定依赖；先校验并缓存依赖，再离线编译和测试。
+
+### Immediate handoff to the signed software feed
+
+After both native packages pass installation tests and an actual rolling release is published, CI requests the dedicated [BgPicker importer](https://github.com/shaklow/my-arch-repo/actions/workflows/bgpicker-import.yml). The central repository independently validates the source, both tested packages, and signed database before it signs anything. A fork, PR, obsolete commit, draft, failed build, or same-SHA rerun does not send a new notice. The six-hour central poll remains active, including if a notification fails.
+
+One-time setup for the maintainer: create a fine-grained GitHub token limited to the target repository **shaklow/my-arch-repo**, with **Actions: read and write** (automatic metadata read only; do not add contents-write, workflows-write or administration). Save it directly in **shaklow/bgpicker → Settings → Secrets and variables → Actions** as `BGPICKER_FEED_DISPATCH_TOKEN`. Choose an expiry and rotate it before that date. The token is used only in a checkout-free handoff job. GitHub's Actions permission is repository-wide rather than specific to a single workflow; this job invokes only the dedicated importer. Do not put the token in a commit, issue or chat. No pacman signing keys or R2 credentials belong in this repository.
