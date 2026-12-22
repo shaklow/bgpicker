@@ -5,6 +5,12 @@ arch=$(uname -m); test "$arch" = "$PACKAGE_ARCH"
 unset CARGO_TARGET_DIR BGPICKER_DIR BGPICKERCTL BGPICKER_DAEMON BGPICKER_PICKER
 export LC_ALL=C
 sed -i -e 's/^CheckSpace/#CheckSpace/' -e 's/^#DisableSandbox/DisableSandbox/' /etc/pacman.conf
+# Minimal OCI images prune /usr/share/doc via pacman NoExtract; enable
+# documentation in this temporary filesystem so -Qkk checks the complete package.
+for cfg in /etc/pacman.conf /etc/pacman.d/*.conf; do
+    [[ ! -f "$cfg" ]] || sed -Ei 's/^([[:space:]]*NoExtract[[:space:]]*=)/#\1/' "$cfg"
+done
+install -d -m755 /usr/share/doc
 pacman-key --init
 if [[ $arch == aarch64 ]]; then pacman-key --populate archlinuxarm; else pacman-key --populate archlinux; fi
 pacman -Syu --needed --noconfirm base-devel git rust pkgconf curl ca-certificates gnupg jq
@@ -56,6 +62,8 @@ mkdir /tmp/personal; chown builder:builder /tmp/personal
 pacman -U --noconfirm "$pkg"
 test "$(pacman -Q "$provider")" = "$ffs"
 pacman -Qkk bgpicker-umbriel
+test -s /usr/share/doc/bgpicker-umbriel/README.md
+test -s /usr/share/doc/bgpicker-umbriel/examples/umbriel.toml
 for exe in bgpicker bgpickerctl bgpicker-daemon bgpicker-picker bgpicker-layered bgpicker-splash; do
     test "$(pacman -Qqo "/usr/bin/$exe")" = bgpicker-umbriel
     if [[ $exe != bgpicker ]]; then
