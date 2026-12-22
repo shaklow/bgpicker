@@ -54,7 +54,7 @@ retry ready
 cli apply-static "$blue" --mode parallax
 retry is_current "$blue"; retry colored
 bluecolor=$(cat "$probe")
-cli apply-static "$red" --instant
+cli apply-static "$red"
 retry is_current "$red"; retry changed "$bluecolor"; redcolor=$(cat "$probe")
 printf 'Real Noctalia primary color blue=%s red=%s\n' "$bluecolor" "$redcolor"
 # On restart no interactive apply is necessary. Simulate a shell with a stale wallpaper entry.
@@ -67,10 +67,17 @@ cli engine layered "$scene"; retry poster layered
 # The yellow foreground actually contributes to the rendered representative image.
 [[ "$(magick "$(current)" -depth 8 -format '%[pixel:p{0,0}]' info:)" == *'255,255,0'* || "$(magick "$(current)" -depth 8 -format '%[hex:p{0,0}]' info:)" == FFFF00* ]]
 cli apply-static "$blue"; retry is_current "$blue"
-# Optional keyboard-independent picker navigation is a real mutation (not a fake IPC server).
+# Select the last entry (red) by keyboard in the real, mapped picker.
 cli open
 retry bash -c 'umbriel layers --json | jq -e "any(.[]; .namespace==\"bgpicker:overlay\" and .mapped)" >/dev/null'
+sleep .8 # give the small picker catalog and its opening animation time to settle
+wtype -k End -s 150 -k Return
+retry is_current "$red"
 cli close
+# Standalone swaybg does not run the native daemon; it must publish on its own.
+noctalia msg wallpaper-set "$blue"; retry is_current "$blue"
+cli engine simple; retry is_current "$red"
+cli apply-static "$blue"; retry is_current "$blue"
 # A real fixed preset must stay fixed even when the media changes.
 noctalia msg color-scheme-set builtin Noctalia
 [[ "$(noctalia msg color-scheme-get)" == "builtin Noctalia" ]]

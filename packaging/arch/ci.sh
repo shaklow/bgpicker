@@ -34,7 +34,7 @@ else
 fi
 provider=$(pacman -Qqo /usr/bin/ffmpeg); ffs=$(pacman -Q "$provider")
 pacman -S --noconfirm --needed libdrm libglvnd wayland libxkbcommon mesa fontconfig imagemagick util-linux gawk python noto-fonts-cjk ttf-dejavu procps-ng swaybg file
-if [[ ${BGPICKER_PACKAGE_GUI:-0} == 1 ]]; then pacman -S --needed --noconfirm umbriel noctalia dbus; fi
+if [[ ${BGPICKER_PACKAGE_GUI:-0} == 1 ]]; then pacman -S --needed --noconfirm umbriel noctalia dbus wtype; fi
 useradd --create-home -s /bin/bash builder
 # No sudoers access for builder. Installation/removal occur separately under pacman.
 install -d -o builder -g builder /home/builder/recipe
