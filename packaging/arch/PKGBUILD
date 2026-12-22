@@ -21,10 +21,10 @@ conflicts=(bgpicker)
 # rustc uses LLVM's linker; GCC slim-LTO objects for the C FFmpeg shim
 # cannot be read by lld. Keep the distro's remaining hardening flags.
 options=('!debug' '!lto')
-_commit=bc454d92d35fb86baed4f6934cf468f129d3301b
+_commit=c7985571ee5d782399fa8e68280d8962839257a6
 # Fixed source archive and checksums (never a mutable branch archive).
 source=("bgpicker-$_commit.tar.gz::https://codeload.github.com/shaklow/bgpicker/tar.gz/$_commit" USAGE.md UPSTREAM-NOTICE)
-sha256sums=('f888299ac250887d884c160545cc64df3bef242871312e314ae19f5201dca3cd' 'aac933b64abc4e831fd56f0f91bb71821d000e0bd6d64fb5167237ac6b1f8706' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
+sha256sums=('89ac17d4183a3c2a4b03ef36efb5137736c33d5f7b537d7718126f8123e6f311' 'aac933b64abc4e831fd56f0f91bb71821d000e0bd6d64fb5167237ac6b1f8706' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
 
 prepare() {
     cd "$srcdir/bgpicker-$_commit"
