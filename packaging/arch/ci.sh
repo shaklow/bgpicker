@@ -62,7 +62,7 @@ done
 cd /tmp/personal
 runuser -u builder -- env -i HOME=/tmp/personal PATH=/usr/bin XDG_DATA_HOME=/tmp/personal/data bash -eu -o pipefail -c '
     mkdir -p wallpapers dynamic; : > simple_wallpaper.sh
-    test "$(/usr/bin/bgpicker config path)" = "$HOME/.config/bgpicker/config.toml"
+    /usr/bin/bgpicker config path | grep -Fx "config_file: $HOME/.config/bgpicker/config.toml"
     /usr/bin/bgpicker config dump --json | jq -e --arg root "$XDG_DATA_HOME/bgpicker" ".paths | .wallpapers_dir == (\$root + \"/wallpapers\") and .videos_dir == (\$root + \"/dynamic\") and .layered_dir == (\$root + \"/layered\")"
     /usr/bin/bgpicker config init
     /usr/bin/bgpicker config check
