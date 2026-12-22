@@ -2112,3 +2112,74 @@ fn focus_leaving_or_mouse_input_discards_partial_finger_motion() {
     assert!(ui.handle_input(f(4)).is_empty());
     assert_eq!(ui.current_index(), 2);
 }
+
+fn touch_frame(t: u32, dx: f32, dy: f32, stop: bool, legacy: bool) -> PickerInput {
+    PickerInput::PointerSmooth {
+        time_ms: t, dx, dy, stop_x: stop, stop_y: stop, needs_idle_fallback: legacy,
+    }
+}
+
+#[test]
+fn touchpad_tracks_fractional_layout_multiple_cards_and_reversal_before_lift() {
+    let mut ui = setup_open_ui();
+    let cx = |u: &PickerUi, index| u.card_layouts().into_iter().find(|c| c.index == index).unwrap().center_x;
+    let x = cx(&ui, 1);
+    let mut actions = Vec::new();
+    assert!(ui.handle_input(touch_frame(1, -16., 2., false, false)).is_empty());
+    assert_eq!(ui.current_index(), 1);
+    assert!((ui.scroll_pos() - 1.2).abs() < 0.001);
+    assert!((cx(&ui, 1) - (x - 60.)).abs() < 0.01); // visually tracks sub-card motion
+    assert!(ui.handle_input(touch_frame(2, -142., -70., false, false)).is_empty());
+    assert_eq!(ui.page(), Page::Static);
+    assert_eq!(ui.current_index(), 3); // two cards in the same gesture; no lift
+    for _ in 0..120 { ui.tick(0.016, &mut actions); }
+    assert!(ui.held_index().is_none()); // no hover/hold expansion or fling while fingers rest
+    assert!(ui.handle_input(touch_frame(2100, 83., -20., false, false)).is_empty());
+    assert_eq!(ui.current_index(), 2); // reverse live; horizontal lock beats diagonal jitter
+    assert!((ui.scroll_pos() - 1.9375).abs() < 0.001);
+    assert!(ui.handle_input(touch_frame(2110, 0., 0., true, false)).is_empty());
+    for _ in 0..80 { ui.tick(0.016, &mut actions); }
+    assert!(actions.is_empty());
+    assert_eq!(ui.scroll_pos(), 2.);
+    assert!(ui.handle_input(key(KeyCode::Enter)).is_empty());
+    for _ in 0..80 { ui.tick(0.016, &mut actions); }
+    assert!(actions.iter().any(|a| matches!(a, PickerActionOut::ApplyStatic(path) if path.ends_with("gamma_sunset.webp"))));
+}
+
+#[test]
+fn touchpad_wrap_uses_adjacent_slots_and_standard_clamps_then_reverses_immediately() {
+    let mut ui = setup_open_ui();
+    assert!(ui.handle_input(touch_frame(1, -216., 0., false, false)).is_empty());
+    assert_eq!(ui.current_index(), 0);
+    let cards = ui.card_layouts();
+    let x = |idx| cards.iter().find(|c| c.index == idx).unwrap().center_x;
+    assert!(((x(0) - x(3)) - 300.).abs() < 0.01); // last and first are adjacent across seam
+    assert!(ui.handle_input(touch_frame(2, 8000., 0., true, false)).is_empty()); // 100 slots
+    assert_eq!(ui.current_index(), 0);
+    assert_eq!(ui.page(), Page::Static);
+    let mut finite = setup_open_ui();
+    finite.config_mut().carousel_mode = CarouselMode::Standard;
+    finite.handle_input(touch_frame(3, -9000., 0., false, false));
+    assert_eq!(finite.scroll_pos(), 3.);
+    finite.handle_input(touch_frame(4, 48., 0., false, false));
+    assert!((finite.scroll_pos() - 2.4).abs() < 0.001); // no accumulated debt at end
+    assert_eq!(finite.current_index(), 2);
+    finite.handle_input(touch_frame(5, 9000., 0., true, false));
+    assert_eq!(finite.current_index(), 0);
+}
+
+#[test]
+fn stopless_legacy_axis_goes_idle_but_real_fingers_do_not_timeout() {
+    for legacy in [true, false] {
+        let mut ui = setup_open_ui();
+        ui.handle_input(touch_frame(100, -64., 0., false, legacy));
+        let mut actions = Vec::new();
+        for _ in 0..60 { ui.tick(0.016, &mut actions); }
+        assert!(actions.is_empty());
+        assert!((ui.scroll_pos() - if legacy { 2.0 } else { 1.8 }).abs() < 0.001);
+        ui.handle_input(touch_frame(1300, 0., 0., true, legacy));
+        for _ in 0..20 { ui.tick(0.016, &mut actions); }
+        assert_eq!(ui.scroll_pos(), 2.0);
+        assert!(actions.is_empty());
+    }
+}

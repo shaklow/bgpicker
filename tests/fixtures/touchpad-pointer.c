@@ -65,8 +65,11 @@ int main(int argc, char **argv) {
     // warp can leave the focused overlay on a pointer-only seat and send axes elsewhere.
     if (x || y) {
         // Distinct sub-threshold frames, a small diagonal component, then real axis stops.
-        for (int i = 0; i < 6; ++i) {
-            finger_axis(p, WL_POINTER_AXIS_HORIZONTAL_SCROLL, x ? 13 : 2);
+        // Default 80 units/card: move 3.9 cards forward, then reverse 1.3
+        // without lifting. The old one-item latch and ignoring the reversal
+        // both land on different files from the expected fourth image.
+        for (int i = 0; i < (x ? 32 : 6); ++i) {
+            finger_axis(p, WL_POINTER_AXIS_HORIZONTAL_SCROLL, x ? (i < 24 ? 13 : -13) : 2);
             finger_axis(p, WL_POINTER_AXIS_VERTICAL_SCROLL, y ? 13 : 2);
             zwlr_virtual_pointer_v1_frame(p);
             assert(wl_display_roundtrip(d) >= 0);
