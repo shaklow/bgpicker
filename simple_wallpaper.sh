@@ -73,3 +73,8 @@ stop_pid "$STATE/simple-back.pid" # retire an older managed pair if this checkou
 atomic_write "$STATE/simple-front.pid" "$front $front_start"
 atomic_write "$STATE/current_wallpaper" "$image"
 atomic_write "$HOME/.cache/current_swaybg_img" "$blur"
+
+# The helper only enqueues and exits. Rendering and Noctalia settings stay independent.
+if command -v noctalia >/dev/null && [[ -x "$DIR/noctalia_palette.py" ]]; then
+    "$DIR/noctalia_palette.py" submit static "$image" 9>&- >/dev/null 2>&1 || :
+fi

@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
@@ -417,7 +417,17 @@ impl ActorRunner {
                 ActorMsg::Command { req, reply } => {
                     self.publish_snapshot(true);
                     let is_stop = matches!(req, Request::Stop);
+                    let palette_event = matches!(
+                        &req,
+                        Request::ApplyStatic { .. } | Request::ApplyVideo { .. }
+                            | Request::ApplyLayered { .. } | Request::SetMode { .. }
+                            | Request::SetEngine { .. } | Request::Startup
+                            | Request::StartupSettle | Request::Restore
+                    );
                     let resp = self.handle_command(req);
+                    if palette_event && resp.ok {
+                        self.notify_noctalia_palette();
+                    }
                     self.last_error = resp.error.clone();
                     self.publish_snapshot(false);
                     let _ = reply.send(resp);
@@ -1585,6 +1595,41 @@ impl ActorRunner {
             pss_after_kib,
             video_backend_stopped,
         })
+    }
+
+    /// Optional, one-way notification; renderer updates and animation frames never trigger it.
+    fn notify_noctalia_palette(&self) {
+        if std::env::var_os("WAYLAND_DISPLAY").is_none()
+            || std::env::var_os("XDG_RUNTIME_DIR").is_none()
+            || std::env::var("BGPICKER_NOCTALIA_SYNC").as_deref() == Ok("0")
+        {
+            return;
+        }
+        let path_env = std::env::var_os("PATH").unwrap_or_default();
+        if !std::env::split_paths(&path_env).any(|dir| dir.join("noctalia").is_file()) {
+            return;
+        }
+        let (kind, path) = match self.state.engine {
+            EngineKind::Video => ("video", self.state.video_wallpaper.as_deref()),
+            EngineKind::Layered => ("layered", self.state.layered_wallpaper.as_deref()),
+            EngineKind::Full | EngineKind::Simple => ("static", self.state.current_wallpaper.as_deref()),
+        };
+        let Some(path) = path else { return };
+        let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // A shared monotonic clock orders actor commands against standalone simple-mode requests.
+        // SAFETY: now points to a valid writable timespec.
+        if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) } != 0 {
+            return;
+        }
+        let seq = i128::from(now.tv_sec) * 1_000_000_000 + i128::from(now.tv_nsec);
+        // No calls to Noctalia, FFmpeg, or ImageMagick on the actor thread.
+        if let Ok(mut child) = Command::new(self.project_dir.join("noctalia_palette.py"))
+            .arg("submit").arg(kind).arg(path).arg(seq.to_string())
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        {
+            let _ = thread::Builder::new().name("bgpicker-palette-submit".into())
+                .spawn(move || { let _ = child.wait(); });
+        }
     }
 
     fn maybe_spawn_on_apply_hook(&self, kind: &str) {

@@ -40,6 +40,7 @@ retry(){ local i; for i in {1..100}; do if "$@"; then return 0; fi; sleep .1; do
 cli(){ "$launcher" "$@"; }
 state(){ cli status --no-start --json 2>/dev/null | jq -e "$1" >/dev/null; }
 layer(){ umbriel layers --json | jq -e --arg ns "$1" --argjson count "$2" '[.[] | select(.namespace == $ns and .mapped)] | length == $count' >/dev/null; }
+export BGPICKER_NOCTALIA_SYNC=0
 cli apply-static "$root/tests/fixtures/blue.png" --mode parallax
 retry state '.umbrielConnected and (.outputs|length==1) and .mode=="parallax"'
 retry layer bgpicker:wallpaper 1
@@ -60,3 +61,8 @@ umbriel msg overview-toggle
 retry state '.overviewOpen | not'
 cli stop
 echo 'PASS: real Umbriel socket + Wayland surfaces, single wallpaper, static/video, picker, overview.'
+
+if [[ ${BGPICKER_TEST_NOCTALIA:-0} == 1 ]]; then
+  unset BGPICKER_NOCTALIA_SYNC
+  dbus-run-session -- bash "$root/tests/noctalia-smoke.sh" "$work" "$root" "$launcher"
+fi

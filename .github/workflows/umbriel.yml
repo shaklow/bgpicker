@@ -82,6 +82,6 @@ jobs:
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" -w /src \
             -e CARGO_TARGET_DIR=/tmp/build -e CARGO_PROFILE_DEV_DEBUG=0 \
             -e BGPICKER_TEST_BINDIR=/tmp/build/debug archlinux:base bash -eu -c '
-            pacman -Syu --noconfirm --needed base-devel git rust pkgconf umbriel mesa libglvnd wayland libxkbcommon ffmpeg libdrm imagemagick noto-fonts-cjk ttf-dejavu python jq
+            pacman -Syu --noconfirm --needed base-devel git rust pkgconf umbriel mesa libglvnd wayland libxkbcommon ffmpeg libdrm imagemagick noctalia dbus noto-fonts-cjk ttf-dejavu python jq
             cargo build --workspace --locked
-            timeout 120 bash tests/umbriel-smoke.sh'
+            BGPICKER_TEST_NOCTALIA=1 timeout 200 bash tests/umbriel-smoke.sh'
