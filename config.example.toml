@@ -3,7 +3,7 @@
 # Edits are hot-reloaded automatically via inotify.
 
 [paths]
-# Custom wallpaper directories (supports ~ or $HOME). Defaults to <project_dir>/{wallpapers,dynamic,layered}.
+# Custom wallpaper directories (supports ~ or $HOME). System package: ${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}; source build: <checkout>/{wallpapers,dynamic,layered}.
 # wallpapers_dir = "~/Pictures/Wallpapers"
 # videos_dir = "~/Videos/Wallpapers"
 # layered_dir = "~/Pictures/LayeredWallpapers"

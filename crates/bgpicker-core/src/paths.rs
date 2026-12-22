@@ -384,14 +384,22 @@ fn env_path(key: &str) -> Option<PathBuf> {
     }
 }
 
-/// Resolves the bgpicker repository/project directory from CLI override, `BGPICKER_DIR`,
-/// current directory, or ancestors of the running executable.
+/// Set by a system package at compile time. Source builds retain checkout defaults.
+pub fn packaged_asset_dir() -> Option<&'static Path> {
+    option_env!("BGPICKER_SYSTEM_ASSETS").map(Path::new)
+}
+
+/// Explicit overrides win. Packaged binaries never run helper scripts from
+/// their current directory; a source build may still discover its checkout.
 pub fn resolve_project_dir(explicit: Option<PathBuf>) -> PathBuf {
     if let Some(dir) = explicit {
         return dir;
     }
     if let Some(env_dir) = env::var_os("BGPICKER_DIR").filter(|s| !s.is_empty()) {
         return PathBuf::from(env_dir);
+    }
+    if let Some(root) = packaged_asset_dir() {
+        return root.to_path_buf();
     }
     if let Ok(cwd) = env::current_dir() {
         if looks_like_project_dir(&cwd) {

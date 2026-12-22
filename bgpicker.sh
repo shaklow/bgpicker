@@ -5,6 +5,7 @@ dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 bin() {
     local name="$1" override="$2"
     if [[ -n "$override" ]]; then printf '%s\n' "$override"; return; fi
+    if [[ "$dir" == /usr/bin && -x "$dir/$name" ]]; then printf '%s\n' "$dir/$name"; return; fi
     for p in "$dir/target/release/$name" "$dir/target/debug/$name"; do
         if [[ -x "$p" ]]; then printf '%s\n' "$p"; return; fi
     done

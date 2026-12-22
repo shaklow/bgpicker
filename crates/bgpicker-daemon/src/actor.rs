@@ -935,7 +935,7 @@ impl ActorRunner {
         let res = match self.state.engine {
             EngineKind::Layered => self.restore_layered(),
             EngineKind::Video => {
-                if self.state.current_video_available(&self.project_dir).is_some() {
+                if self.state.current_video_available(&self.media_dirs().videos_dir).is_some() {
                     self.cmd_apply_video(None, None, true, BackdropOverride::Keep)
                 } else {
                     Ok(())

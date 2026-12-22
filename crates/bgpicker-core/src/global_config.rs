@@ -467,7 +467,16 @@ impl GlobalConfig {
 
     /// Resolves `[paths]` against `project_dir` and `paths.home_dir`.
     pub fn media_dirs(&self, paths: &BgPickerPaths, project_dir: &Path) -> ResolvedMediaDirs {
-        self.paths.resolve(project_dir, &paths.home_dir)
+        // Read-only system helpers live in /usr/share; personal media never does.
+        let mut data_root = None;
+        if crate::paths::packaged_asset_dir() == Some(project_dir) {
+            let base = std::env::var_os("XDG_DATA_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| paths.home_dir.join(".local/share"));
+            data_root = Some(base.join("bgpicker"));
+        }
+        self.paths.resolve(data_root.as_deref().unwrap_or(project_dir), &paths.home_dir)
     }
 
     /// Produces a [`BgPickerConfig`] applying `effective_type` (e.g. from `state/transition`).

@@ -192,38 +192,7 @@ where
     })
 }
 
-/// Resolves the bgpicker project directory from explicit override, `BGPICKER_DIR`,
-/// current directory, or ancestors of the running executable.
-pub fn resolve_project_dir(explicit: Option<PathBuf>) -> PathBuf {
-    if let Some(dir) = explicit {
-        return dir;
-    }
-    if let Some(env_dir) = std::env::var_os("BGPICKER_DIR").filter(|s| !s.is_empty()) {
-        return PathBuf::from(env_dir);
-    }
-    if let Ok(cwd) = std::env::current_dir()
-        && looks_like_project_dir(&cwd)
-    {
-        return cwd;
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut cur = exe.parent();
-        while let Some(dir) = cur {
-            if looks_like_project_dir(dir) {
-                return dir.to_path_buf();
-            }
-            cur = dir.parent();
-        }
-    }
-    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-}
-
-fn looks_like_project_dir(dir: &Path) -> bool {
-    (dir.join("Cargo.toml").is_file() && dir.join("crates").is_dir())
-        || dir.join("legacy").join("qml").join("shell.qml").is_file()
-        || dir.join("shell.qml").is_file()
-        || (dir.join("wallpapers").is_dir() && dir.join("dynamic").is_dir())
-}
+pub use bgpicker_core::resolve_project_dir;
 
 /// Errors returned while acquiring, binding, or running the single-instance picker IPC socket.
 #[derive(Debug, Error)]

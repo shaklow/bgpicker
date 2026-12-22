@@ -2,6 +2,7 @@
 # Run ONLY an isolated headless Umbriel, never the caller's active desktop.
 set -euo pipefail
 root="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+launcher="${BGPICKER_TEST_LAUNCHER:-$root/bgpicker.sh}"
 bin="${BGPICKER_TEST_BINDIR:-$root/target/debug}"; ctl="$bin/bgpickerctl"; test -x "$ctl"
 command -v umbriel >/dev/null; command -v jq >/dev/null; command -v ffmpeg >/dev/null
 work="$(mktemp -d)"; server=""
@@ -36,7 +37,7 @@ done
 test -S "${UMBRIEL_SOCKET:?headless Umbriel socket missing}"
 test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 retry(){ local i; for i in {1..100}; do if "$@"; then return 0; fi; sleep .1; done; echo "timeout: $*" >&2; return 1; }
-cli(){ "$root/bgpicker.sh" "$@"; }
+cli(){ "$launcher" "$@"; }
 state(){ cli status --no-start --json 2>/dev/null | jq -e "$1" >/dev/null; }
 layer(){ umbriel layers --json | jq -e --arg ns "$1" --argjson count "$2" '[.[] | select(.namespace == $ns and .mapped)] | length == $count' >/dev/null; }
 cli apply-static "$root/tests/fixtures/blue.png" --mode parallax
