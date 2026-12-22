@@ -35,14 +35,16 @@ prepare() {
 build() {
     cd "$srcdir/bgpicker-$_commit"
     export BGPICKER_SYSTEM_ASSETS=/usr/share/bgpicker
-    export CFLAGS="${CFLAGS:-} -fno-lto"
+    export CFLAGS="${CFLAGS:-} -fno-lto -ffile-prefix-map=$srcdir=/usr/src/debug/$pkgname"
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
     cargo build --frozen --release --workspace
 }
 
 check() {
     cd "$srcdir/bgpicker-$_commit"
     export BGPICKER_SYSTEM_ASSETS=/usr/share/bgpicker
-    export CFLAGS="${CFLAGS:-} -fno-lto"
+    export CFLAGS="${CFLAGS:-} -fno-lto -ffile-prefix-map=$srcdir=/usr/src/debug/$pkgname"
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
     EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --frozen --workspace -- --test-threads=1
     python -m unittest discover -s tests
 }

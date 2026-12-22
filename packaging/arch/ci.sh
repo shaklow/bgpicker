@@ -34,12 +34,18 @@ useradd --create-home -s /bin/bash builder
 install -d -o builder -g builder /home/builder/recipe
 cp /inputs/packaging/arch/{PKGBUILD,UPSTREAM-NOTICE,USAGE.md} /home/builder/recipe/
 cd /home/builder/recipe
-# makepkg now removes build environment variables via its environment setup.
-runuser -u builder -- env HOME=/home/builder CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 makepkg --cleanbuild --noconfirm
-shopt -s nullglob
-pkgs=(bgpicker-umbriel-*-"$arch".pkg.tar.zst)
-test "${#pkgs[@]}" -eq 1; pkg=$PWD/${pkgs[0]}
+# Arch Linux ARM may default to .pkg.tar.xz. Select the requested format
+# explicitly in CI, not by renaming an archive or assuming a build output path.
+cp /etc/makepkg.conf /tmp/bg-makepkg.conf
+printf '\nPKGEXT=\x27.pkg.tar.zst\x27\nPKGDEST=\x27/home/builder/recipe\x27\n' >> /tmp/bg-makepkg.conf
+runuser -u builder -- env HOME=/home/builder CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0 makepkg --config /tmp/bg-makepkg.conf --cleanbuild --noconfirm
+set -x
+pkg=$(runuser -u builder -- env HOME=/home/builder makepkg --config /tmp/bg-makepkg.conf --packagelist)
+test -f "$pkg"
+test "$(basename "$pkg")" = "bgpicker-umbriel-0.1.0.umbriel1-1-$arch.pkg.tar.zst"
+zstd -t -- "$pkg"
 bsdtar -xOf "$pkg" .PKGINFO >/tmp/bg-PKGINFO
+grep -E '^(pkgname|pkgver|arch|depend) =' /tmp/bg-PKGINFO
 grep -Fx 'pkgname = bgpicker-umbriel' /tmp/bg-PKGINFO
 grep -Fx "arch = $arch" /tmp/bg-PKGINFO
 grep -Fx "depend = ffmpeg" /tmp/bg-PKGINFO
