@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -39,7 +38,8 @@ impl Scene {
         if let Some(migrated) = migrated.filter(|path| path.is_dir()) {
             return Self::load(&migrated);
         }
-        if !path.exists() && path.components().count() == 1 {
+        if !path.exists() && !path.is_absolute()
+            && path.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
             let direct = layered_dir.join(path);
             if direct.is_dir() {
                 return Self::load(&direct);
@@ -49,25 +49,20 @@ impl Scene {
     }
 }
 
-/// Discovers immediate scene directories under `layered_dir`.
-pub(crate) fn candidate_paths(layered_dir: &Path) -> BTreeSet<PathBuf> {
-    fs::read_dir(layered_dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .filter_map(|path| path.canonicalize().ok())
-        .collect()
+/// Nested categories are traversed until a renderer-valid scene is found.
+pub(crate) fn candidate_paths(layered_dir: &Path) -> Vec<PathBuf> {
+    bgpicker_core::discovery::scenes(layered_dir, |p| LayeredSceneSpec::from_directory(p).is_ok())
+        .into_iter().map(|(_,p)|p).collect()
 }
 
 pub(crate) fn build_catalog(layered_dir: &Path, cache_dir: &Path) -> CatalogBundle {
-    let images = candidate_paths(layered_dir)
+    let root = layered_dir.canonicalize().unwrap_or_else(|_| layered_dir.to_owned());
+    let images = candidate_paths(&root)
         .into_iter()
         .filter_map(|path| {
             let scene = Scene::load(&path).ok()?;
-            let file_name = scene.path.file_name()?.to_string_lossy().into_owned();
+            let file_name = if path == root { path.file_name()?.to_string_lossy().into_owned() }
+                else { bgpicker_core::discovery::relative_label(&root, &path) };
             let file_url = file_url(&scene.preview);
             let thumbnail_url = prepare_image_thumbnail(&scene.preview, cache_dir)
                 .map(|path| bgpicker_core::file_url(&path))

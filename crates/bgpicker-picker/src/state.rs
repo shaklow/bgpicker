@@ -1918,9 +1918,7 @@ impl PickerUi {
             if self.pointer_inside {
                 self.update_hover_state();
             }
-            if self.images.is_empty() || self.videos.is_empty() {
-                actions.push(PickerActionOut::RequestCatalog);
-            }
+            actions.push(PickerActionOut::RequestCatalog);
             self.dirty = true;
             return;
         }
@@ -1954,9 +1952,7 @@ impl PickerUi {
             .set_target(1.0, PANEL_OPEN_DURATION_S, EasingKind::OutCubic);
         self.rebuild_active_entries(true);
         self.sync_selector_targets(true);
-        if self.images.is_empty() || self.videos.is_empty() {
-            actions.push(PickerActionOut::RequestCatalog);
-        }
+        actions.push(PickerActionOut::RequestCatalog);
         self.dirty = true;
     }
 

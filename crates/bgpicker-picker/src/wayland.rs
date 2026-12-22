@@ -357,8 +357,6 @@ enum DaemonEvent {
 
 struct DaemonBridge {
     client: IpcClient,
-    image_dir: PathBuf,
-    video_dir: PathBuf,
     event_tx: CalloopSender<DaemonEvent>,
     mutation_tx: Option<std_mpsc::Sender<DaemonMutationJob>>,
     mutation_worker: Option<JoinHandle<()>>,
@@ -369,8 +367,6 @@ struct DaemonBridge {
 impl DaemonBridge {
     fn new(
         daemon_socket: PathBuf,
-        image_dir: PathBuf,
-        video_dir: PathBuf,
         event_tx: CalloopSender<DaemonEvent>,
     ) -> Self {
         let client = IpcClient::new(daemon_socket).with_timeout(DAEMON_MUTATION_TIMEOUT);
@@ -455,8 +451,6 @@ impl DaemonBridge {
 
         Self {
             client,
-            image_dir,
-            video_dir,
             event_tx,
             mutation_tx: Some(mutation_tx),
             mutation_worker,
@@ -476,8 +470,6 @@ impl DaemonBridge {
             return;
         }
         let client = self.client.clone().with_timeout(DAEMON_CATALOG_TIMEOUT);
-        let image_dir = self.image_dir.clone();
-        let video_dir = self.video_dir.clone();
         let tx = self.event_tx.clone();
 
         *in_flight = thread::Builder::new()
@@ -487,8 +479,8 @@ impl DaemonBridge {
                     Request::LayeredCatalog
                 } else {
                     Request::Catalog {
-                        image_dir: Some(image_dir),
-                        video_dir: Some(video_dir),
+                        image_dir: None,
+                        video_dir: None,
                     }
                 };
                 let res = match client.call(&request) {
@@ -2010,8 +2002,6 @@ pub fn run_overlay(
     let (daemon_tx, daemon_rx) = channel::channel::<DaemonEvent>();
     let daemon = DaemonBridge::new(
         opts.daemon_socket.clone(),
-        media_dirs.wallpapers_dir,
-        media_dirs.videos_dir,
         daemon_tx,
     );
 

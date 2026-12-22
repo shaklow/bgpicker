@@ -74,7 +74,7 @@ fn setup_open_ui() -> PickerUi {
         videos: sample_videos(),
     });
     let actions = ui.handle_input(PickerInput::StartOpen);
-    assert!(actions.is_empty(), "both catalogs populated, no RequestCatalog needed");
+    assert_eq!(actions, vec![PickerActionOut::RequestCatalog], "opening refreshes even populated catalogs");
     ui
 }
 

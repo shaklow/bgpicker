@@ -42,6 +42,12 @@ sudo pacman -S --needed imagemagick noto-fonts-cjk python util-linux swaybg
 3. 需要开机恢复或快捷键，再手动合并 [Umbriel TOML 示例](examples/umbriel.toml) 中的键。在已有 `[general].autostart` 列表中**追加** `"bgpickerctl startup"`，不要覆盖已有的 `noctalia` 等条目。若 `~/.local/bin` 不在会话 PATH 中，改用绝对路径。加键前检查有无冲突，然后 `umbriel config validate`。自启动从下次登录起生效。`./deploy.sh --start` 是一次性的显式启动，不会写自启动。
 4. 退出用 `./bgpicker.sh stop`；撤销时删掉自己加的启动项、恢复 Noctalia 的壁纸开关。`./uninstall.sh` 只移除本 checkout 的链接；`--purge-data` 显式清除 BgPicker 的设置、缓存和状态，不删源码或个人媒体。
 
+## 自定义目录与子目录
+
+在 `~/.config/bgpicker/config.toml` 的 `[paths]` 中设置 `wallpapers_dir`、`videos_dir`、`layered_dir` 即可。图片和视频会递归查找：例如 `风景/海边/晨光.png`、`收藏/晨光.png` 在选择器中按相对路径区分，缩略图也不会串图。视频的“下一个”和启动时的自动选片使用同一目录顺序。分层目录也可以有分类，例如 `角色/场景A/{01-背景.png,02-人物.png}` 只显示为一个场景；即使媒体根重叠，也不会散列该场景中的各层。
+
+新增、移走或重命名文件后重新打开选择器即可刷新，不必重启，也不会每帧扫描。用 `bgpicker catalog` / `bgpicker layered-catalog` 可检查实际目录。隐藏项、无法读取的子目录、失效链接以及根目录内的目录软链接都跳过；可将配置的根目录本身设为软链接。安装不会写入或移动壁纸。
+
 ## 视差、概览与视频的边界
 
 - [Umbriel IPC](https://docs.noctalia.dev/umbriel/ipc/)：从 `$UMBRIEL_SOCKET` 或 `$XDG_RUNTIME_DIR/umbriel-$WAYLAND_DISPLAY.sock` 订阅 `windows/workspaces/outputs/overview`。使用字符串 ID、每屏活动工作区、工作区本地焦点和原生 `column`；同列的标签只计一次。老版本缺少列号时才按平铺窗口的目标 `x` 推断。焦点进入浮动窗口时保留上一平铺列；非滚动布局或无有效数据时居中。IPC 重新建立时替换旧状态。这是焦点驱动的平滑过渡，不是对触摸滚动逐帧跟手的保证。

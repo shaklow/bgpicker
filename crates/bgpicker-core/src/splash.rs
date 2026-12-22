@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::catalog::{
-    cached_startup_placeholder_path, cached_video_thumbnail_path, list_videos_sorted,
+    cached_startup_placeholder_path, cached_video_thumbnail_path,
 };
 use crate::global_config::GlobalConfig;
 use crate::paths::{atomic_write, BgPickerPaths, EngineKind, PersistedState};
@@ -341,21 +341,8 @@ fn resolve_layered_scene_dir(
         }
     }
 
-    let mut dirs = BTreeSet::new();
-    if let Ok(entries) = fs::read_dir(layered_dir) {
-        for entry in entries.flatten() {
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                if let Ok(canon) = fs::canonicalize(&path) {
-                    dirs.insert(canon);
-                }
-            }
-        }
-    }
-    dirs.into_iter().find(|d| layered_scene_layer01(d).is_some())
+    crate::discovery::scenes(layered_dir, |d| layered_scene_layer01(d).is_some())
+        .into_iter().next().map(|(_,p)|p)
 }
 
 /// Resolves the representative preview image (composite or layer 01) inside `layered_dir`.
@@ -417,7 +404,7 @@ pub fn resolve_startup_placeholders(
                 .as_ref()
                 .filter(|p| p.is_file())
                 .cloned()
-                .or_else(|| list_videos_sorted(&media_dirs.videos_dir).into_iter().next());
+                .or_else(|| crate::catalog::list_videos_in(&media_dirs.videos_dir, Some(&media_dirs.layered_dir)).into_iter().next());
             video
                 .and_then(|v| {
                     if persisted.placeholder_cache {

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use bgpicker_core::{
     check_toml_warnings, effective_transition_type, init_config_file, is_placeholder_pid_alive,
-    is_splash_lock_held, list_videos_sorted, load_persisted_with_startup,
+    is_splash_lock_held, load_persisted_with_startup,
     prepare_startup_placeholder, record_placeholder_pid, resolve_layered_preview_image_in,
     resolve_startup_placeholders, retire_startup_placeholders, write_splash_bin_from_packed,
     GlobalConfig,
@@ -1062,8 +1062,9 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
                 }
                 VideoSubcommand::Next => {
                     let cfg = GlobalConfig::load_from_paths(&paths).unwrap_or_default();
-                    let videos_dir = cfg.media_dirs(&paths, &project_dir).videos_dir;
-                    let files = list_videos_sorted(&videos_dir);
+                    let dirs = cfg.media_dirs(&paths, &project_dir);
+                    let videos_dir = &dirs.videos_dir;
+                    let files = bgpicker_core::catalog::list_videos_in(videos_dir, Some(&dirs.layered_dir));
                     if files.is_empty() {
                         return Err(format!("BgPicker: no videos found in {}", videos_dir.display()));
                     }
@@ -1600,7 +1601,7 @@ fn warm_placeholder_caches_best_effort(
         .as_ref()
         .filter(|p| p.is_file())
         .cloned()
-        .or_else(|| list_videos_sorted(&dirs.videos_dir).into_iter().next());
+        .or_else(|| bgpicker_core::catalog::list_videos_in(&dirs.videos_dir, Some(&dirs.layered_dir)).into_iter().next());
     let mut fg_video_jpg = None;
     if let Some(vid) = video {
         fg_video_jpg = prepare_startup_placeholder(&vid, &paths.cache_dir, true).ok();

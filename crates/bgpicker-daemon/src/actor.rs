@@ -142,7 +142,7 @@ impl DaemonActorHandle {
                     .media_dirs(&self.paths, &self.project_dir);
                 let img = image_dir.unwrap_or(dirs.wallpapers_dir);
                 let vid = video_dir.unwrap_or(dirs.videos_dir);
-                match bgpicker_core::catalog::build_bundle(&img, &vid, &self.paths.cache_dir) {
+                match bgpicker_core::catalog::build_bundle_for_dirs(&img, &vid, &self.paths.cache_dir, Some(&dirs.layered_dir)) {
                     Ok(bundle) => Response::ok(ResponseData::Catalog(bundle)),
                     Err(err) => Response::err(err.to_string()),
                 }
@@ -945,7 +945,7 @@ impl ActorRunner {
         let res = match self.state.engine {
             EngineKind::Layered => self.restore_layered(),
             EngineKind::Video => {
-                if self.state.current_video_available(&self.media_dirs().videos_dir).is_some() {
+                if self.state.current_video_available(&self.media_dirs()).is_some() {
                     self.cmd_apply_video(None, None, true, BackdropOverride::Keep)
                 } else {
                     Ok(())
@@ -1252,8 +1252,8 @@ impl ActorRunner {
                     spawn_placeholder_cache_update(&self.paths, wp, false, splash);
                 }
             }
-            let videos_dir = self.media_dirs().videos_dir;
-            if let Some(vid) = self.state.current_video_available(&videos_dir) {
+            let dirs = self.media_dirs();
+            if let Some(vid) = self.state.current_video_available(&dirs) {
                 let splash = active_is_video.then_some(SplashBinTarget {
                     bin_path: bin,
                     dst_size: dst,
@@ -1287,10 +1287,10 @@ impl ActorRunner {
         let raw_path = match path {
             Some(p) => p,
             None => {
-                let videos_dir = self.media_dirs().videos_dir;
+                let dirs = self.media_dirs();
                 self.state
-                    .current_video_available(&videos_dir)
-                    .ok_or_else(|| format!("BgPicker: no video found in {}", videos_dir.display()))?
+                    .current_video_available(&dirs)
+                    .ok_or_else(|| format!("BgPicker: no video found in {}", dirs.videos_dir.display()))?
             }
         };
         if !raw_path.is_file() {
@@ -1707,21 +1707,21 @@ fn backdrop_from_bool(on: bool) -> BackdropParallax {
 }
 
 trait PersistedStateExt {
-    fn current_video_available(&self, videos_dir: &Path) -> Option<PathBuf>;
+    fn current_video_available(&self, dirs: &ResolvedMediaDirs) -> Option<PathBuf>;
 }
 
 impl PersistedStateExt for PersistedState {
-    fn current_video_available(&self, videos_dir: &Path) -> Option<PathBuf> {
+    fn current_video_available(&self, dirs: &ResolvedMediaDirs) -> Option<PathBuf> {
         if let Some(ref saved) = self.video_wallpaper {
             if saved.is_file() {
                 return Some(saved.clone());
             }
         }
-        find_first_video(videos_dir)
+        bgpicker_core::catalog::list_videos_in(&dirs.videos_dir, Some(&dirs.layered_dir)).into_iter().next()
     }
 }
 
-/// Scans `dir` for the first supported video file sorted case-insensitively by filename.
+/// Scans `dir` for the first supported video file sorted case-insensitively by root-relative path.
 pub fn find_first_video(dir: &Path) -> Option<PathBuf> {
     list_videos_sorted(dir).into_iter().next()
 }

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -54,7 +55,7 @@ fn media_file_cache_key(prefix: &str, resolved_path: &Path) -> Result<String, Ca
     let mut hasher = Sha256::new();
     hasher.update(prefix.as_bytes());
     hasher.update(b"\0");
-    hasher.update(resolved_path.to_string_lossy().as_bytes());
+    hasher.update(resolved_path.as_os_str().as_bytes());
     hasher.update(b"\0");
     hasher.update(meta.size().to_string().as_bytes());
     hasher.update(b"\0");
@@ -309,19 +310,7 @@ fn is_nonempty_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn has_extension(path: &Path, allowed: &[&str]) -> bool {
-    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-        return false;
-    };
-    let lower = ext.to_ascii_lowercase();
-    allowed.contains(&lower.as_str())
-}
-
-/// Scans `directory` for matching files sorted by `(name.to_lowercase(), name)`
-/// and resolves thumbnails via `thumbnail_fn` (up to 4 concurrent workers).
-///
-/// Missing `directory` returns `Ok(vec![])`; an existing non-directory returns
-/// `Err(CatalogError::NotADirectory)`. Thumbnail errors stay local to each entry.
+/// Recursively discover media, then generate thumbnails on up to four workers.
 pub fn scan_media_catalog_with<F>(
     directory: &Path,
     allowed_extensions: &[&str],
@@ -331,27 +320,14 @@ pub fn scan_media_catalog_with<F>(
 where
     F: Fn(&Path) -> Result<PathBuf, CatalogError> + Sync,
 {
-    if !directory.exists() {
-        return Ok(Vec::new());
-    }
-    if !directory.is_dir() {
-        return Err(CatalogError::NotADirectory {
-            kind,
-            path: directory.to_path_buf(),
-        });
-    }
+    scan_media_with_scenes(directory, allowed_extensions, kind, None, thumbnail_fn)
+}
 
-    let mut sources: Vec<(String, PathBuf)> = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.is_file() && has_extension(&path, allowed_extensions) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            sources.push((name, path));
-        }
-    }
-    sources.sort_by(|(a, _), (b, _)| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
-
+fn scan_media_with_scenes<F>(
+    directory: &Path, extensions: &[&str], kind: &'static str, layered: Option<&Path>, thumbnail_fn: F,
+) -> Result<Vec<CatalogEntry>, CatalogError>
+where F: Fn(&Path) -> Result<PathBuf, CatalogError> + Sync {
+    let sources = crate::discovery::media(directory, extensions, kind, layered)?;
     if sources.is_empty() {
         return Ok(Vec::new());
     }
@@ -434,28 +410,13 @@ pub fn build_video_catalog(
     })
 }
 
-/// Lists all supported videos in `dir` sorted case-insensitively by `(name.to_lowercase(), name)`.
+/// Cheap recursive video enumeration; no thumbnails or decoding.
 pub fn list_videos_sorted(dir: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut entries: Vec<(String, PathBuf)> = Vec::new();
-    for entry in rd.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-            continue;
-        };
-        let lower = ext.to_ascii_lowercase();
-        if VIDEO_EXTENSIONS.contains(&lower.as_str()) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            entries.push((name, path));
-        }
-    }
-    entries.sort_by(|(a, _), (b, _)| (a.to_lowercase(), a).cmp(&(b.to_lowercase(), b)));
-    entries.into_iter().map(|(_, p)| p).collect()
+    list_videos_in(dir, None)
+}
+pub fn list_videos_in(dir: &Path, layered: Option<&Path>) -> Vec<PathBuf> {
+    crate::discovery::media(dir, VIDEO_EXTENSIONS, "video", layered).unwrap_or_default()
+        .into_iter().map(|(_,p)|p).collect()
 }
 
 /// Scans both static image and video directories into a [`CatalogBundle`].
@@ -464,8 +425,13 @@ pub fn build_bundle(
     video_dir: &Path,
     cache_dir: &Path,
 ) -> Result<CatalogBundle, CatalogError> {
+    build_bundle_for_dirs(image_dir, video_dir, cache_dir, None)
+}
+
+pub fn build_bundle_for_dirs(image_dir: &Path, video_dir: &Path, cache_dir: &Path, layered: Option<&Path>)
+    -> Result<CatalogBundle, CatalogError> {
     Ok(CatalogBundle {
-        images: build_image_catalog(image_dir, cache_dir)?,
-        videos: build_video_catalog(video_dir, cache_dir)?,
+        images: scan_media_with_scenes(image_dir, IMAGE_EXTENSIONS, "image", layered, |p| prepare_image_thumbnail(p,cache_dir))?,
+        videos: scan_media_with_scenes(video_dir, VIDEO_EXTENSIONS, "video", layered, |p| prepare_video_thumbnail(p,cache_dir))?,
     })
 }

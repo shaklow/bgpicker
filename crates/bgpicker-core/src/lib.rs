@@ -2,6 +2,7 @@
 //! XDG paths, and daemon IPC protocol for bgpicker.
 
 pub mod catalog;
+pub mod discovery;
 pub mod config;
 pub mod global_config;
 pub mod math;
