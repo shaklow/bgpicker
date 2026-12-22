@@ -2,15 +2,58 @@ name: Arch pacman packages
 on:
   push:
     branches: [umbriel-arm64]
-    paths: [".github/workflows/arch-package.yml", "packaging/arch/**", "tests/umbriel-smoke.sh", "tests/noctalia-smoke.sh"]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: arch-packages-${{ github.ref }}
-  cancel-in-progress: true
+  # Serialize releases; stale work exits through a fresh branch-head check.
+  cancel-in-progress: false
 jobs:
+  plan:
+    if: github.ref == 'refs/heads/umbriel-arm64'
+    name: Resolve exact source, version and publish eligibility
+    runs-on: ubuntu-24.04
+    outputs:
+      state: ${{ steps.plan.outputs.state }}
+      version: ${{ steps.plan.outputs.version }}
+      archive_sha256: ${{ steps.plan.outputs.digest }}
+      epoch: ${{ steps.plan.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          script=packaging/arch/rolling.py
+          python3 -m unittest discover -s tests -p 'test_arch_rolling*.py'
+          state=$(python3 "$script" gate --commit "$GITHUB_SHA")
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "Rolling release gate: $state"
+          [[ $state == ready ]] || exit 0
+          version=$(python3 "$script" plan --commit "$GITHUB_SHA" | jq -er .version)
+          digest=$(python3 "$script" checksum --commit "$GITHUB_SHA")
+          python3 "$script" recipe --commit "$GITHUB_SHA" --checksum "$digest" --out "$RUNNER_TEMP/exact-recipe"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "epoch=$(git show -s --format=%ct "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.plan.outputs.state == 'ready'
+        with:
+          name: bgpicker-rolling-recipe
+          path: ${{ runner.temp }}/exact-recipe/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
   package:
+    needs: plan
+    if: needs.plan.outputs.state == 'ready'
     strategy:
       fail-fast: false
       matrix:
@@ -24,8 +67,17 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Fetch the exact recipe from this workflow run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --name bgpicker-rolling-recipe --dir "$RUNNER_TEMP/exact-recipe"
       - name: Native package build, real pacman install and uninstall
         env:
+          EXPECTED_SOURCE_COMMIT: ${{ github.sha }}
+          EXPECTED_PACKAGE_VERSION: ${{ needs.plan.outputs.version }}
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.plan.outputs.archive_sha256 }}
+          SOURCE_DATE_EPOCH: ${{ needs.plan.outputs.epoch }}
           PACKAGE_ARCH: ${{ matrix.arch }}
           IMAGE: ${{ matrix.image }}
           BGPICKER_PACKAGE_GUI: ${{ matrix.gui }}
@@ -49,6 +101,8 @@ jobs:
           docker run --rm "${device[@]}" \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/inputs,readonly" \
             --mount "type=bind,source=$RUNNER_TEMP/arch-out,target=/out" \
+            --mount "type=bind,source=$RUNNER_TEMP/exact-recipe,target=/recipe,readonly" \
+            -e EXPECTED_SOURCE_COMMIT -e EXPECTED_PACKAGE_VERSION -e EXPECTED_ARCHIVE_SHA256 -e SOURCE_DATE_EPOCH \
             -e PACKAGE_ARCH -e BGPICKER_PACKAGE_GUI "$IMAGE" bash /inputs/packaging/arch/ci.sh
       - name: Identify the exact bytes that passed native installation
         id: checked
@@ -66,6 +120,7 @@ jobs:
           name: bgpicker-checked-${{ matrix.arch }}-${{ steps.checked.outputs.digest }}
           path: ${{ runner.temp }}/arch-out/SHA256SUMS
           if-no-files-found: error
+          overwrite: true
           retention-days: 90
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -73,12 +128,13 @@ jobs:
           path: ${{ runner.temp }}/arch-out/
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
           retention-days: 90
 
   release-input:
     name: Stage both tested packages for the signing repository
-    needs: package
-    if: github.repository == 'shaklow/bgpicker' && github.ref == 'refs/heads/umbriel-arm64' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [plan, package]
+    if: needs.plan.outputs.state == 'ready' && github.repository == 'shaklow/bgpicker' && github.ref == 'refs/heads/umbriel-arm64' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -86,9 +142,12 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Publish immutable signed-feed inputs (not a stable upstream release)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          EXPECTED_PACKAGE_VERSION: ${{ needs.plan.outputs.version }}
+          EXPECTED_ARCHIVE_SHA256: ${{ needs.plan.outputs.archive_sha256 }}
         run: bash packaging/arch/stage-release.sh

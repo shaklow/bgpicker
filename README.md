@@ -4,7 +4,25 @@
 
 ## Pacman 安装包（推荐）
 
-已配置 [myarchrepo](https://github.com/shaklow/my-arch-repo) 的系统使用 `sudo pacman -Syu myarchrepo/bgpicker-umbriel` 安装双架构签名包。想单独测试构建产物，可在 [Arch 包构建](https://github.com/shaklow/bgpicker/actions/workflows/arch-package.yml?query=branch%3Aumbriel-arm64) 中下载最近成功运行的 `aarch64-pacman`（Erhai）或 `x86_64-pacman` 产物。解压 ZIP，先 `sha256sum -c SHA256SUMS`，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。无需克隆源码、使用 FEX 或运行 `deploy.sh`。CI ZIP 是未签名的构建输入，不等同于正式源的签名包。两种方式都不会替你启用软件源或替换 Denial FFmpeg。安装后用 `bgpicker` 代替下文的 `./bgpicker.sh`，个人媒体放在 `${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}`。详见 [安装、依赖和卸载](packaging/arch/USAGE.md) 与 [PKGBUILD](packaging/arch/PKGBUILD)。
+签名索引中已有此包时，已配置 [myarchrepo](https://github.com/shaklow/my-arch-repo) 的系统使用 `sudo pacman -Syu myarchrepo/bgpicker-umbriel` 安装双架构签名包。想单独测试构建产物，可在 [Arch 包构建](https://github.com/shaklow/bgpicker/actions/workflows/arch-package.yml?query=branch%3Aumbriel-arm64) 中下载最近成功运行的 `aarch64-pacman`（Erhai）或 `x86_64-pacman` 产物。解压 ZIP，先 `sha256sum -c SHA256SUMS`，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。无需克隆源码、使用 FEX 或运行 `deploy.sh`。CI ZIP 是未签名的构建输入，不等同于正式源的签名包。两种方式都不会替你启用软件源或替换 Denial FFmpeg。安装后用 `bgpicker` 代替下文的 `./bgpicker.sh`，个人媒体放在 `${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}`。详见 [安装、依赖和卸载](packaging/arch/USAGE.md) 与 [PKGBUILD](packaging/arch/PKGBUILD)。
+
+### 自动滚动版本和手动打包
+
+`umbriel-arm64` 每次推送都会按当前**准确提交**打包，不需要再改配方或提交版本号。以已发布的 `0.1.0.umbriel1-3` 为基准，此后每个第一父提交依次为 `-3.1`、`-3.2` 等；一次推送多个提交时只构建此次推送的分支头，所以可有跳号。相同 SHA 重跑不会重发版本或覆盖已发布文件。历史改写引起版本冲突时会停止；不要强推这个分支的发布历史。
+
+每次先验证归档的 Git 提交和 SHA-256，再用同一配方在两个原生架构上运行 `makepkg`、安装、通过用户入口测试并卸载。全部通过才创建不可变的预发布输入，包含 `source.json` 和对应 `PKGBUILD`；流程不向源码分支回写。软件源是独立的签名/同步步骤，配置就绪后每 6 小时检查输入。在 `myarchrepo` 实际索引看到版本后才能从该源更新。预发布本身不是仓库签名包。
+
+手动从某个完整 Git checkout 生成同一份滚动配方（无 sudo）：
+
+```sh
+git switch umbriel-arm64
+python3 packaging/arch/rolling.py plan
+python3 packaging/arch/rolling.py recipe --out "$HOME/bgpicker-build-$(git rev-parse --short HEAD)"
+cd "$HOME/bgpicker-build-$(git rev-parse --short HEAD)"
+makepkg -s
+```
+
+在切换目录前先计算输出路径也可以。浅克隆请先 `git fetch --unshallow`。直接到 `packaging/arch` 运行 `makepkg -s` 则是保留的固定 `-3` 配方，不会假装在构建当前提交。
 
 ## 从源码安装（Arch Linux / Arch Linux ARM）
 
