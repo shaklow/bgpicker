@@ -29,6 +29,7 @@ Noctalia 的主题设置中选择“壁纸”（`[theme] source = "wallpaper"`�
 通过 Noctalia 官方外部壁纸 IPC 同步当前图片；视频使用一张稳定的代表帧，
 分层使用预览或合成图，不让 Noctalia 重复绘制。不使用 Noctalia 或使用固定配色时
 不改你的设置。更新包后运行 `bgpicker stop && bgpicker startup` 重启旧进程；
+如果旧版提示守护进程未退出，先注销并重新登录 Umbriel，不要反复启动另一个实例。
 `noctalia msg wallpaper-get` 显示当前取色图片，`noctalia msg color-scheme-get` 检查配色源。
 
 FFmpeg 依赖校验解码库实际的 SONAME；当前 Erhai 的 ffmpeg-denial 提供 ffmpeg 及对应

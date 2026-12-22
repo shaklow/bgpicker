@@ -29,7 +29,7 @@ sudo pacman -S --needed imagemagick noto-fonts-cjk python util-linux swaybg
 ## 首次运行
 
 1. 如果在用 Noctalia，请在 **设置 → 壁纸 → 常规**关闭“启用”，或自行在 **Noctalia** 配置的 `[wallpaper]` 下设 `enabled = false`。这只关它的壁纸，不必停掉 Shell、面板或通知；BgPicker 不替你改它，否则两个背景会相互遮盖。[Noctalia 官方说明](https://docs.noctalia.dev/noctalia/v5.8.0/getting-started/faq/)
-   如果要让面板、通知等**继续跟壁纸取色**，在 Noctalia 的主题设置中选“壁纸”（`[theme] source = "wallpaper"`），壁纸渲染开关仍保持关闭。BgPicker 会通过官方 `noctalia msg wallpaper-set` 只提供取色素材：图片用原图，视频只生成一次代表帧，分层场景用场景预览或各层的合成图；启动恢复时也会同步。它不会替你开启主题、切走固定配色或改配置。升级后可用 `bgpicker stop && bgpicker startup` 重启旧守护进程，不必重启系统。在要诊断的会话中用 `noctalia msg wallpaper-get` 查看实际取色路径，用 `noctalia msg color-scheme-get` 查看活动配色。将 `BGPICKER_NOCTALIA_SYNC=0` 传给 BgPicker 可禁用联动。
+   如果要让面板、通知等**继续跟壁纸取色**，在 Noctalia 的主题设置中选“壁纸”（`[theme] source = "wallpaper"`），壁纸渲染开关仍保持关闭。BgPicker 会通过官方 `noctalia msg wallpaper-set` 只提供取色素材：图片用原图，视频只生成一次代表帧，分层场景用场景预览或各层的合成图；启动恢复时也会同步。它不会替你开启主题、切走固定配色或改配置。升级后可用 `bgpicker stop && bgpicker startup` 重启旧守护进程，不必重启系统。若旧版进程未退出，不要再启动一个，注销并重新登录 Umbriel 即可。在要诊断的会话中用 `noctalia msg wallpaper-get` 查看实际取色路径，用 `noctalia msg color-scheme-get` 查看活动配色。将 `BGPICKER_NOCTALIA_SYNC=0` 传给 BgPicker 可禁用联动。
 2. 将图片放入 `wallpapers/`，视频放入 `dynamic/`（也可以用绝对路径）。在 **Umbriel 会话**中试：
    ```sh
    ./bgpicker.sh apply-static "/绝对路径/图片.jpg" --mode parallax

@@ -116,7 +116,7 @@ noctalia msg color-scheme-set builtin Noctalia
 cli apply-static "$red"; sleep 1
 is_current "$blue"
 [[ "$(noctalia msg config-get wallpaper.enabled)" == false ]]
-backgrounds(){ umbriel layers --json | jq -e --argjson n "$1" '[.[]|select(.mapped and .layer=="background")]|length==$n' >/dev/null; }
+backgrounds(){ umbriel layers --json | jq -e --argjson n "$1" '[.[]|select(.mapped and (.namespace=="bgpicker:wallpaper" or .namespace=="noctalia-wallpaper" or .namespace=="swaybg"))]|length==$n' >/dev/null; }
 retry backgrounds 1
 cli stop; retry backgrounds 0
 echo 'PASS: real Noctalia Material color changed, startup recovered, stable video/layered posters, fixed palette preserved; only BgPicker renders its wallpaper.'
