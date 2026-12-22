@@ -1543,7 +1543,7 @@ fn panel_open_close_animation_and_interruptible_reopen() {
 
     // Interrupt close mid-way with StartOpen -> zero jump, preserves selection, no Exit!
     let reopen_acts = ui.handle_input(PickerInput::StartOpen);
-    assert!(reopen_acts.is_empty());
+    assert_eq!(reopen_acts, vec![PickerActionOut::RequestCatalog], "refresh once on an actual reopen, not on animation frames");
     assert!(!ui.is_closing());
     assert!(ui.is_visible());
     assert_eq!(ui.current_index(), 2, "reopen must preserve current selection");
