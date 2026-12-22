@@ -85,6 +85,13 @@ runuser -u builder -- env -i HOME=/tmp/personal PATH=/usr/bin XDG_DATA_HOME=/tmp
     echo sentinel > "$HOME/data-keep"
 '
 if [[ ${BGPICKER_PACKAGE_GUI:-0} == 1 ]]; then
+    # udmabuf usually belongs to the runner's kvm group, not this
+    # container's build user. Grant only that user on this disposable node.
+    if ! runuser -u builder -- test -w /dev/udmabuf; then
+        chgrp "$(id -gn builder)" /dev/udmabuf
+        chmod g+rw /dev/udmabuf
+    fi
+    runuser -u builder -- test -w /dev/udmabuf
     runuser -u builder -- env HOME=/home/builder PATH=/usr/bin BGPICKER_TEST_BINDIR=/usr/bin BGPICKER_TEST_LAUNCHER=/usr/bin/bgpicker timeout 150 bash /inputs/tests/umbriel-smoke.sh
 fi
 pacman -R --noconfirm bgpicker-umbriel
