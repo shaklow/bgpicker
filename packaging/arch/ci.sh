@@ -34,7 +34,7 @@ else
 fi
 provider=$(pacman -Qqo /usr/bin/ffmpeg); ffs=$(pacman -Q "$provider")
 pacman -S --noconfirm --needed libdrm libglvnd wayland libxkbcommon mesa fontconfig imagemagick util-linux gawk python noto-fonts-cjk ttf-dejavu procps-ng swaybg file
-if [[ ${BGPICKER_PACKAGE_GUI:-0} == 1 ]]; then pacman -S --needed --noconfirm umbriel; fi
+if [[ ${BGPICKER_PACKAGE_GUI:-0} == 1 ]]; then pacman -S --needed --noconfirm umbriel noctalia dbus; fi
 useradd --create-home -s /bin/bash builder
 # No sudoers access for builder. Installation/removal occur separately under pacman.
 install -d -o builder -g builder /home/builder/recipe
@@ -48,12 +48,14 @@ runuser -u builder -- env HOME=/home/builder CARGO_PROFILE_TEST_DEBUG=0 CARGO_PR
 set -x
 pkg=$(runuser -u builder -- env HOME=/home/builder makepkg --config /tmp/bg-makepkg.conf --packagelist)
 test -f "$pkg"
-test "$(basename "$pkg")" = "bgpicker-umbriel-0.1.0.umbriel1-1-$arch.pkg.tar.zst"
+pkgver=$(bsdtar -xOf "$pkg" .PKGINFO | sed -n 's/^pkgver = //p')
+test -n "$pkgver"; test "$(basename "$pkg")" = "bgpicker-umbriel-$pkgver-$arch.pkg.tar.zst"
 zstd -t -- "$pkg"
 bsdtar -xOf "$pkg" .PKGINFO >/tmp/bg-PKGINFO
 grep -E '^(pkgname|pkgver|arch|depend) =' /tmp/bg-PKGINFO
 grep -Fx 'pkgname = bgpicker-umbriel' /tmp/bg-PKGINFO
 grep -Fx "arch = $arch" /tmp/bg-PKGINFO
+grep -Fx "depend = python" /tmp/bg-PKGINFO
 grep -Fx "depend = ffmpeg" /tmp/bg-PKGINFO
 for lib in libavcodec libavformat libavutil libswscale; do
     grep -Eq "^depend = $lib\\.so=[0-9]+-64$" /tmp/bg-PKGINFO
@@ -62,6 +64,7 @@ mkdir /tmp/personal; chown builder:builder /tmp/personal
 pacman -U --noconfirm "$pkg"
 test "$(pacman -Q "$provider")" = "$ffs"
 pacman -Qkk bgpicker-umbriel
+test -x /usr/share/bgpicker/noctalia_palette.py
 test -s /usr/share/doc/bgpicker-umbriel/README.md
 test -s /usr/share/doc/bgpicker-umbriel/examples/umbriel.toml
 for exe in bgpicker bgpickerctl bgpicker-daemon bgpicker-picker bgpicker-layered bgpicker-splash; do
@@ -92,7 +95,7 @@ if [[ ${BGPICKER_PACKAGE_GUI:-0} == 1 ]]; then
         chmod g+rw /dev/udmabuf
     fi
     runuser -u builder -- test -w /dev/udmabuf
-    runuser -u builder -- env HOME=/home/builder PATH=/usr/bin BGPICKER_TEST_BINDIR=/usr/bin BGPICKER_TEST_LAUNCHER=/usr/bin/bgpicker timeout 150 bash /inputs/tests/umbriel-smoke.sh
+    runuser -u builder -- env HOME=/home/builder PATH=/usr/bin BGPICKER_TEST_BINDIR=/usr/bin BGPICKER_TEST_LAUNCHER=/usr/bin/bgpicker BGPICKER_TEST_NOCTALIA=1 timeout 200 bash /inputs/tests/umbriel-smoke.sh
 fi
 pacman -R --noconfirm bgpicker-umbriel
 test ! -e /usr/bin/bgpicker

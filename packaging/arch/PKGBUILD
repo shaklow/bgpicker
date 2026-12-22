@@ -1,18 +1,19 @@
 # Arch package for the experimental Umbriel port. Builds as an ordinary user.
 pkgname=bgpicker-umbriel
 pkgver=0.1.0.umbriel1
-pkgrel=1
+pkgrel=2
 pkgdesc="Native Umbriel wallpaper daemon, video renderer and picker"
 arch=(aarch64 x86_64)
 url=https://github.com/shaklow/bgpicker
 # The original repository declares MIT for three crates but no blanket license.
 license=(MIT LicenseRef-BgPicker-Unspecified)
 depends=(bash coreutils gawk gcc-libs glibc libdrm wayland libxkbcommon libglvnd
-         fontconfig util-linux imagemagick ffmpeg
+         fontconfig util-linux imagemagick ffmpeg python
          libavcodec.so libavformat.so libavutil.so libswscale.so)
 makedepends=(rust pkgconf)
-checkdepends=(python mesa noto-fonts-cjk ttf-dejavu procps-ng swaybg)
+checkdepends=(mesa noto-fonts-cjk ttf-dejavu procps-ng swaybg)
 optdepends=('umbriel: Wayland session for drawing wallpapers; its CLI is used by simple mode'
+            'noctalia: v5 wallpaper-derived Material palette in external wallpaper mode'
             'swaybg: simple static wallpaper mode'
             'noto-fonts-cjk: Chinese, Japanese and Korean picker text')
 provides=("bgpicker=$pkgver")
@@ -20,10 +21,10 @@ conflicts=(bgpicker)
 # rustc uses LLVM's linker; GCC slim-LTO objects for the C FFmpeg shim
 # cannot be read by lld. Keep the distro's remaining hardening flags.
 options=('!debug' '!lto')
-_commit=89055d3ff0ddfd19701cf06ce9656b3ee4353c55
+_commit=6b192fadb2111471469caacadb6ef28d0b48a84c
 # Fixed source archive and checksums (never a mutable branch archive).
 source=("bgpicker-$_commit.tar.gz::https://codeload.github.com/shaklow/bgpicker/tar.gz/$_commit" USAGE.md UPSTREAM-NOTICE)
-sha256sums=('43a51f0608e8779ab21b1f5172766bd8e62225719d7d16468b242398e8773c7b' '8a545a01c490201fe38c8258948c576902a1a65a545a489d85acf7b98ce3f87c' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
+sha256sums=('17b633aaf2bb9091dece368c652e400d59dc0d645aeee38717523d72d0ff0d3a' 'e478ffc50e3373bb0c05e9217239ea014b13da8ddd9c79f809b528d4a0c9ee5f' '707fb30ecba820892d7195097c94b961e0f9717dbceb00678a5b0e105ca8f649')
 
 prepare() {
     cd "$srcdir/bgpicker-$_commit"
@@ -56,7 +57,7 @@ package() {
         install -Dm755 "target/release/$name" "$pkgdir/usr/bin/$name"
     done
     install -Dm755 bgpicker.sh "$pkgdir/usr/bin/bgpicker"
-    for name in simple_wallpaper.sh prepare_wallpaper.sh; do
+    for name in simple_wallpaper.sh prepare_wallpaper.sh noctalia_palette.py; do
         install -Dm755 "$name" "$pkgdir/usr/share/bgpicker/$name"
     done
     install -Dm644 config.example.toml "$pkgdir/usr/share/bgpicker/config.example.toml"

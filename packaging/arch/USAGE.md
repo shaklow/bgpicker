@@ -24,6 +24,13 @@ bgpicker status --no-start
 `bgpicker stop`，再 `sudo pacman -R bgpicker-umbriel`；个人媒体和配置会保留。
 不要对系统包运行源码仓库的 uninstall.sh。没有必要重启系统。
 
+使用 Noctalia v5 时，保留 `[wallpaper] enabled = false`，如果希望随壁纸配色，请在
+Noctalia 的主题设置中选择“壁纸”（`[theme] source = "wallpaper"`）。BgPicker
+通过 Noctalia 官方外部壁纸 IPC 同步当前图片；视频使用一张稳定的代表帧，
+分层使用预览或合成图，不让 Noctalia 重复绘制。不使用 Noctalia 或使用固定配色时
+不改你的设置。更新包后运行 `bgpicker stop && bgpicker startup` 重启旧进程；
+`noctalia msg wallpaper-get` 显示当前取色图片，`noctalia msg color-scheme-get` 检查配色源。
+
 FFmpeg 依赖校验解码库实际的 SONAME；当前 Erhai 的 ffmpeg-denial 提供 ffmpeg 及对应
 libavcodec、libavformat、libavutil、libswscale。软件包不绑定某个驱动/解码后端。
 如果 pacman 提议移除 ffmpeg-denial 或关键库 ABI 不匹配，请取消，检查包版本或重建。
