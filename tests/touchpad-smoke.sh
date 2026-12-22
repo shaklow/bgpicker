@@ -15,6 +15,7 @@ cc -std=c11 -Wall -Wextra -Werror -I"$probe_dir" "$source_dir/touchpad-pointer.c
    $(pkg-config --cflags --libs wayland-client) -o "$probe_dir/probe"
 cp -- "$root/tests/fixtures/blue.png" "$probe_dir/images/01.png"
 cp -- "$root/tests/fixtures/red-green.png" "$probe_dir/images/02.png"
+for f in 03 04 05; do cp -- "$root/tests/fixtures/blue.png" "$probe_dir/images/$f.png"; done
 cp -- "$work/demo.mp4" "$probe_dir/videos/01.mp4"
 cat > "$XDG_CONFIG_HOME/bgpicker/config.toml" <<TOML
 [paths]
@@ -60,16 +61,16 @@ trap diagnose EXIT
 confirm(){ wtype -s 150 -k Return; retry overlay 0; }
 cli apply-static "$probe_dir/images/01.png" --mode parallax
 retry state '.engine != "video" and (.currentWallpaper | endswith("/images/01.png"))'
-cli catalog | jq -e '([.images[].fileName]==["01.png","02.png"]) and ([.videos[].fileName]==["01.mp4"])' >/dev/null
+cli catalog | jq -e '([.images[].fileName]==["01.png","02.png","03.png","04.png","05.png"]) and ([.videos[].fileName]==["01.mp4"])' >/dev/null
 gesture finger-right
 sleep .35; state '.engine != "video" and (.currentWallpaper | endswith("/images/01.png"))'
 confirm
-retry state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
+retry state '.engine != "video" and (.currentWallpaper | endswith("/images/04.png"))'
 gesture finger-down
-sleep .6; state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
+sleep .6; state '.engine != "video" and (.currentWallpaper | endswith("/images/04.png"))'
 confirm; retry state '.engine == "video" and (.currentVideo | endswith("/videos/01.mp4"))'
 gesture wheel-up
 sleep .6; state '.engine == "video"'
-confirm; retry state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
+confirm; retry state '.engine != "video" and (.currentWallpaper | endswith("/images/04.png"))'
 cli stop
-echo 'PASS: real headless Wayland FINGER horizontal/vertical, axis_stop and mouse wheel browse; only Enter changes applied wallpaper.'
+echo 'PASS: real headless Wayland FINGER multi-card continuous horizontal with mid-gesture reversal, vertical, axis_stop and mouse wheel browse; only Enter changes applied wallpaper.'
