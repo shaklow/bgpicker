@@ -45,3 +45,5 @@ gh release create "$tag" "${files[@]}" "$manifest" "$work/recipe/PKGBUILD" --dra
 head_now=$(gh api "repos/$GH_REPO/git/ref/heads/umbriel-arm64" --jq '.object.sha')
 if [[ $head_now != "$GITHUB_SHA" ]]; then echo "Head moved during upload; leaving this draft unpublished."; exit 0; fi
 gh release edit "$tag" --draft=false --prerelease --latest=false
+# Only actually published inputs trigger the downstream handoff.
+printf 'published=true\n' >> "$GITHUB_OUTPUT"
