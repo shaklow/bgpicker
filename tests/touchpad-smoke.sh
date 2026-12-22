@@ -26,20 +26,38 @@ cli(){ "$launcher" "$@"; }
 retry(){ for _ in {1..120}; do if "$@"; then return 0; fi; sleep .1; done; echo "timeout: $*" >&2; return 1; }
 state(){ cli status --no-start --json 2>/dev/null | jq -e "$1" >/dev/null; }
 overlay(){ umbriel layers --json | jq -e --argjson n "$1" '[.[] | select(.namespace == "bgpicker:overlay" and .mapped)] | length == $n' >/dev/null; }
-open(){ cli open; retry overlay 1; sleep .5; }
+# With no physical device the compositor initially advertises no pointer capability.
+# Have the fixed-gesture probe create its device before launching each real picker.
+gesture(){
+    local ready="$probe_dir/$1.ready" go="$probe_dir/$1.go" pid
+    "$probe_dir/probe" "$1" "$ready" "$go" & pid=$!
+    retry test -f "$ready"
+    WAYLAND_DEBUG=client "$launcher" open
+    retry overlay 1; sleep .6
+    : > "$go"
+    wait "$pid"
+}
+diagnose(){
+    local rc=$?
+    if ((rc)); then
+        echo "Private picker pointer trace:" >&2
+        grep -E 'wl_(seat|pointer)[@#].*(capabilities|get_pointer|enter|leave|axis|frame)' "$XDG_CACHE_HOME/bgpicker/picker.log" |
+            tail -100 >&2 || :
+    fi
+}
+trap diagnose EXIT
 confirm(){ wtype -s 150 -k Return; retry overlay 0; }
 cli apply-static "$probe_dir/images/01.png" --mode parallax
 retry state '.engine != "video" and (.currentWallpaper | endswith("/images/01.png"))'
 cli catalog | jq -e '([.images[].fileName]==["01.png","02.png"]) and ([.videos[].fileName]==["01.mp4"])' >/dev/null
-open
-"$probe_dir/probe" finger-right
+gesture finger-right
 sleep .35; state '.engine != "video" and (.currentWallpaper | endswith("/images/01.png"))'
 confirm
 retry state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
-open; "$probe_dir/probe" finger-down
+gesture finger-down
 sleep .6; state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
 confirm; retry state '.engine == "video" and (.currentVideo | endswith("/videos/01.mp4"))'
-open; "$probe_dir/probe" wheel-up
+gesture wheel-up
 sleep .6; state '.engine == "video"'
 confirm; retry state '.engine != "video" and (.currentWallpaper | endswith("/images/02.png"))'
 cli stop
