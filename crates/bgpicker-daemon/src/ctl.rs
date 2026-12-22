@@ -1990,6 +1990,12 @@ fn daemon_peer_pidfd(socket: &Path) -> Option<OwnedFd> {
     {
         return None;
     }
+    // DaemonInstance can also be embedded in a host (including integration
+    // tests). Stop that service, not the lifetime of the hosting application.
+    let exe = fs::read_link(format!("/proc/{}/exe", cred.pid)).ok()?;
+    if !matches!(exe.file_name()?.to_str()?, "bgpicker-daemon" | "bgpicker-daemon (deleted)") {
+        return None;
+    }
     // SAFETY: syscall takes a positive kernel-supplied peer PID and zero flags.
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, cred.pid, 0u32) };
     // SAFETY: a non-negative result is the newly opened, owned descriptor.
