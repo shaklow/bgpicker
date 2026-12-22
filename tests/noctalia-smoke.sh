@@ -24,7 +24,7 @@ wallpapers_dir = "$work/media"
 videos_dir = "$work"
 layered_dir = "$work/scenes"
 TOML
-blue="$work/media/blue with spaces.png"; red="$work/media/red.png"; scene="$work/scenes/test"
+blue="$work/blue with spaces.png"; red="$work/media/red.png"; scene="$work/scenes/test"
 magick -size 64x64 xc:blue "$blue"; magick -size 64x64 xc:red "$red"
 magick -size 64x64 xc:blue "$scene/01-base.png"; magick -size 64x64 xc:yellow "$scene/02-top.png"
 noctalia >"$work/noctalia.log" 2>&1 & shellpid=$!
@@ -34,7 +34,9 @@ finish(){ rc=$?; set +e
       "$(noctalia msg wallpaper-get)" "$(noctalia msg color-scheme-get)" \
       "$(noctalia msg config-get wallpaper.enabled)" "$(cat "$probe" 2>/dev/null)" >&2
     ls -lR "$XDG_RUNTIME_DIR"/bgpicker-noctalia-* "$XDG_STATE_HOME/bgpicker/noctalia-palettes" >&2
-    tail -50 "$work/noctalia.log" "$XDG_CACHE_HOME/noctalia/noctalia.log" >&2
+    cat "$XDG_RUNTIME_DIR"/bgpicker-noctalia-*/request.json >&2 || :
+    "$launcher" status --no-start --json >&2 || :
+    tail -n 50 -- "$work/noctalia.log" "$XDG_CACHE_HOME/noctalia/noctalia.log" >&2
   fi
   "$launcher" stop >/dev/null 2>&1 || :
   kill "$shellpid" 2>/dev/null || :; wait "$shellpid" 2>/dev/null || :
@@ -47,15 +49,23 @@ current(){ noctalia msg wallpaper-get 2>/dev/null; }
 is_current(){ [[ "$(current)" == "$1" ]]; }
 ready(){ kill -0 "$shellpid" && [[ "$(noctalia msg config-get wallpaper.enabled 2>/dev/null)" == false ]]; }
 colored(){ [[ -s "$probe" ]] && grep -Eq '^#[[:xdigit:]]{6,8}$' "$probe"; }
-changed(){ colored && [[ "$(cat "$probe")" != "$1" ]]; }
+hue(){
+  colored || return 1
+  local value r g b
+  value=$(cat "$probe"); value=${value#\#}
+  r=$((16#${value:0:2})); g=$((16#${value:2:2})); b=$((16#${value:4:2}))
+  if [[ $1 == red ]]; then ((r > b+15 && r > g+15)); else ((b > r+15 && b > g+15)); fi
+}
+same_material(){ colored && [[ "$(cat "$probe")" == "$1" ]]; }
 poster(){ local path; path="$(current)"; [[ "$path" == "$XDG_STATE_HOME/bgpicker/noctalia-palettes/"*/"$1"-*.png && -s "$path" ]]; }
 retry ready
 [[ "$(noctalia msg color-scheme-get)" == "wallpaper "* ]]
-cli apply-static "$blue" --mode parallax
-retry is_current "$blue"; retry colored
-bluecolor=$(cat "$probe")
-cli apply-static "$red"
-retry is_current "$red"; retry changed "$bluecolor"; redcolor=$(cat "$probe")
+# Generation is async even after wallpaper-get switches; verify the actual hue,
+# then round-trip the red palette instead of accepting a stale/default color.
+cli apply-static "$red" --mode parallax
+retry is_current "$red"; retry hue red; redcolor=$(cat "$probe")
+cli apply-static "$blue"; retry is_current "$blue"; retry hue blue; bluecolor=$(cat "$probe")
+cli apply-static "$red"; retry is_current "$red"; retry same_material "$redcolor"
 printf 'Real Noctalia primary color blue=%s red=%s\n' "$bluecolor" "$redcolor"
 # On restart no interactive apply is necessary. Simulate a shell with a stale wallpaper entry.
 cli stop; noctalia msg wallpaper-set "$blue"; retry is_current "$blue"
@@ -67,11 +77,11 @@ cli engine layered "$scene"; retry poster layered
 # The yellow foreground actually contributes to the rendered representative image.
 [[ "$(magick "$(current)" -depth 8 -format '%[pixel:p{0,0}]' info:)" == *'255,255,0'* || "$(magick "$(current)" -depth 8 -format '%[hex:p{0,0}]' info:)" == FFFF00* ]]
 cli apply-static "$blue"; retry is_current "$blue"
-# Select the last entry (red) by keyboard in the real, mapped picker.
+# Red is the only catalog item; the current blue wallpaper is outside the catalog.
 cli open
 retry bash -c 'umbriel layers --json | jq -e "any(.[]; .namespace==\"bgpicker:overlay\" and .mapped)" >/dev/null'
 sleep .8 # give the small picker catalog and its opening animation time to settle
-wtype -k End -s 150 -k Return
+wtype -k Return
 retry is_current "$red"
 cli close
 # Standalone swaybg does not run the native daemon; it must publish on its own.
