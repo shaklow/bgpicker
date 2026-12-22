@@ -224,7 +224,7 @@ pub struct DaemonStatus {
     pub transition: TransitionSettings,
     pub parallax: ParallaxSettings,
     pub busy: bool,
-    pub niri_connected: bool,
+    pub umbriel_connected: bool,
     pub overview_open: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focused_output: Option<String>,

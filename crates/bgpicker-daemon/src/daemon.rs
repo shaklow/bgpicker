@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use bgpicker_core::niri::{NiriClientConfig, NiriWatcher};
+use bgpicker_core::umbriel::{UmbrielClientConfig, UmbrielWatcher};
 use bgpicker_core::paths::{BgPickerPaths, EngineKind};
 use bgpicker_core::protocol::Request;
 use bgpicker_core::splash::trace_startup;
@@ -24,7 +24,7 @@ pub struct DaemonOptions {
     pub paths: BgPickerPaths,
     pub project_dir: PathBuf,
     pub restore_on_start: bool,
-    pub enable_niri: bool,
+    pub enable_umbriel: bool,
     pub enable_settings_watch: bool,
 }
 
@@ -38,19 +38,19 @@ impl DaemonOptions {
             paths,
             project_dir,
             restore_on_start: restore,
-            enable_niri: true,
+            enable_umbriel: true,
             enable_settings_watch: true,
         }
     }
 }
 
-/// Complete running daemon assembly (`actor` + `ipc` + `niri` + `settings watch` + `renderer` + `video`).
+/// Complete running daemon assembly (`actor` + `ipc` + `umbriel` + `settings watch` + `renderer` + `video`).
 pub struct DaemonInstance {
     renderer: Arc<dyn RendererBackend>,
     video: Arc<dyn VideoBackend>,
     actor: Option<DaemonActor>,
     ipc: Option<IpcServer>,
-    niri: Option<NiriWatcher>,
+    umbriel: Option<UmbrielWatcher>,
     settings_watch: Option<SettingsWatcher>,
     stop_signal: Arc<(Mutex<bool>, Condvar)>,
     stopped: AtomicBool,
@@ -71,9 +71,9 @@ fn resolve_in_process_splash(opts: &DaemonOptions) -> Option<StartupSplashSpec> 
     {
         return None;
     }
-    let (fg_image, bg_image) =
+    let (fg_image, _) =
         resolve_startup_placeholders(&opts.paths, &opts.project_dir, &persisted);
-    if fg_image.is_none() && bg_image.is_none() {
+    if fg_image.is_none() {
         return None;
     }
     let fg_bin_candidate = opts.paths.startup_splash_fg_bin_file();
@@ -82,7 +82,7 @@ fn resolve_in_process_splash(opts: &DaemonOptions) -> Option<StartupSplashSpec> 
     Some(StartupSplashSpec {
         fg_bin,
         fg_image,
-        bg_image,
+        bg_image: None,
     })
 }
 
@@ -116,11 +116,11 @@ impl DaemonInstance {
         );
         let actor_handle = actor.handle();
 
-        let niri = if opts.enable_niri {
-            NiriClientConfig::from_env().ok().map(|cfg| {
-                let niri_actor = actor_handle.clone();
-                NiriWatcher::spawn(cfg, move |connected, state| {
-                    niri_actor.send_niri_update(connected, state.clone());
+        let umbriel = if opts.enable_umbriel {
+            UmbrielClientConfig::from_env().ok().map(|cfg| {
+                let umbriel_actor = actor_handle.clone();
+                UmbrielWatcher::spawn(cfg, move |connected, state| {
+                    umbriel_actor.send_umbriel_update(connected, state.clone());
                 })
             })
         } else {
@@ -176,7 +176,7 @@ impl DaemonInstance {
             video,
             actor: Some(actor),
             ipc: Some(ipc),
-            niri,
+            umbriel,
             settings_watch,
             stop_signal,
             stopped: AtomicBool::new(false),
@@ -223,8 +223,8 @@ impl DaemonInstance {
         if let Some(watch) = self.settings_watch.take() {
             watch.stop();
         }
-        if let Some(niri) = self.niri.take() {
-            niri.stop();
+        if let Some(umbriel) = self.umbriel.take() {
+            umbriel.stop();
         }
         if let Some(actor) = self.actor.take() {
             actor.join();

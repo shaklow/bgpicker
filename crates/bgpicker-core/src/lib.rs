@@ -5,7 +5,7 @@ pub mod catalog;
 pub mod config;
 pub mod global_config;
 pub mod math;
-pub mod niri;
+pub mod umbriel;
 pub mod paths;
 pub mod protocol;
 pub mod splash;
@@ -30,10 +30,7 @@ pub use global_config::{
     ResolvedMediaDirs, StartupSettings, VideoHwAccelPref, VideoSettings,
 };
 pub use math::{clamp, file_url, geometry, mode_geometry, Geometry, ModeGeometry};
-pub use niri::{
-    niri_socket_path, NiriClientConfig, NiriError, NiriEvent, NiriState, NiriWatcher, Window,
-    WindowLayout, Workspace,
-};
+pub use umbriel::{umbriel_socket_path, UmbrielClientConfig, UmbrielState, UmbrielWatcher};
 pub use paths::{
     atomic_write, atomic_write_text, expand_user_path, resolve_project_dir, BackdropParallax,
     BgPickerPaths, EngineKind, PathsError, PersistedState, VideoMode, WallpaperMode,

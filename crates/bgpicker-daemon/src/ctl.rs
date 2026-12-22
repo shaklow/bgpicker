@@ -813,7 +813,7 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
             let external_placeholder_override =
                 env::var_os("BGPICKER_SPLASH").is_some_and(|s| !s.is_empty())
                     || env::var_os("BGPICKER_SWAYBG").is_some_and(|s| !s.is_empty());
-            let (fg_placeholder, bg_placeholder) =
+            let (fg_placeholder, _) =
                 resolve_startup_placeholders(&paths, &project_dir, &persisted);
             let mut placeholder = if already_live || !external_placeholder_override {
                 None
@@ -822,7 +822,7 @@ pub fn execute(global: CtlGlobalOpts, cmd: CtlCommand) -> Result<Option<String>,
                     &paths,
                     &persisted,
                     fg_placeholder.as_deref(),
-                    bg_placeholder.as_deref(),
+                    None,
                 ))
             };
 
@@ -1323,7 +1323,7 @@ fn format_human_status(st: &DaemonStatus) -> String {
     let focused_output = st.focused_output.as_deref().unwrap_or("-");
     let layered = st.current_layered.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "-".into());
     format!(
-        "engine: {}\nmode: {}\nwallpaper: {}\nlayered: {}\nvideo_mode: {}\nvideo: {}\nbackdrop_parallax: {}\nstartup_placeholder: {}\nplaceholder_cache: {}\ntransition: {}\nniri_connected: {}\noverview_open: {}\nfocused_output: {}\nbusy: {}\noutputs: {}",
+        "engine: {}\nmode: {}\nwallpaper: {}\nlayered: {}\nvideo_mode: {}\nvideo: {}\nbackdrop_parallax: {}\nstartup_placeholder: {}\nplaceholder_cache: {}\ntransition: {}\numbriel_connected: {}\noverview_open: {}\nfocused_output: {}\nbusy: {}\noutputs: {}",
         st.engine.as_str(),
         st.mode.as_str(),
         wp,
@@ -1334,7 +1334,7 @@ fn format_human_status(st: &DaemonStatus) -> String {
         if st.startup_placeholder { "on" } else { "off" },
         if st.placeholder_cache { "on" } else { "off" },
         st.transition.transition_type.as_str(),
-        st.niri_connected,
+        st.umbriel_connected,
         st.overview_open,
         focused_output,
         st.busy,
@@ -1650,7 +1650,7 @@ fn startup_placeholder_settle_delay(uses_swaybg: bool) -> Duration {
             return Duration::from_millis(ms.min(5000));
         }
     }
-    // `bgpicker-splash` is retired by `bgpicker-daemon` immediately after Niri
+    // `bgpicker-splash` is retired by `bgpicker-daemon` immediately after Umbriel
     // confirms Frame 1 via `wl_surface.frame`, so no blind sleep is needed.
     if uses_swaybg {
         Duration::from_millis(120)

@@ -2,7 +2,7 @@
 name = "bgpicker-core"
 version = "0.1.0"
 edition = "2021"
-description = "Core state, niri IPC, geometry math, config, media catalog, and daemon protocol for bgpicker"
+description = "Core state, umbriel IPC, geometry math, config, media catalog, and daemon protocol for bgpicker"
 
 [dependencies]
 libc = "0.2"

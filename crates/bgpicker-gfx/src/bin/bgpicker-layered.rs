@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use bgpicker_core::{NiriClientConfig, NiriWatcher};
+use bgpicker_core::{UmbrielClientConfig, UmbrielWatcher};
 use bgpicker_gfx::layered::{
     LayeredFit, LayeredImage, LayeredSceneSpec, MAX_LAYERS, MAX_TRAVEL, render_preview,
 };
@@ -20,9 +20,9 @@ All layers must share a canvas. The background must be opaque.
   --travel A,B,...    Signed maximum offset per layer as a fraction of canvas width
                       Default: background 0, overlays increasing to 0.018
   --output NAME       Show on one Wayland output (default: all)
-  --columns N         Use N as the span for niri columns (default: 0, automatic)
+  --columns N         Use N as the span for umbriel columns (default: 0, automatic)
   --duration MS       Focus animation time (default: 350)
-  --progress P        Fixed position 0–1 (default: follow niri, or 0.5 when unavailable)
+  --progress P        Fixed position 0–1 (default: follow umbriel, or 0.5 when unavailable)
   --render FILE       Save a PNG and exit without connecting to Wayland
   --size WIDTHxHEIGHT Preview size (default: 1920x1080)
   -h, --help          Print this help
@@ -199,13 +199,13 @@ fn run(options: Options) -> Result<(), String> {
             })
             .map_err(|err| err.to_string())?;
         None
-    } else if let Ok(config) = NiriClientConfig::from_env() {
+    } else if let Ok(config) = UmbrielClientConfig::from_env() {
         let handle = handle.clone();
         let mut previous = HashMap::<String, f32>::new();
         let output = options.output.clone();
         let columns = options.columns;
         let duration = options.duration;
-        Some(NiriWatcher::spawn(config, move |connected, state| {
+        Some(UmbrielWatcher::spawn(config, move |connected, state| {
             if !connected {
                 previous.clear();
                 return;
@@ -213,7 +213,7 @@ fn run(options: Options) -> Result<(), String> {
             for name in state
                 .workspaces
                 .iter()
-                .filter(|ws| ws.is_active)
+                .filter(|ws| ws.active)
                 .filter_map(|ws| ws.output.as_ref())
             {
                 if output.as_ref().is_some_and(|selected| selected != name) {
@@ -231,7 +231,7 @@ fn run(options: Options) -> Result<(), String> {
             }
         }))
     } else {
-        eprintln!("bgpicker-layered: NIRI_SOCKET unavailable; using centered progress");
+        eprintln!("bgpicker-layered: Umbriel socket unavailable; using centered progress");
         None
     };
     let deadline = Instant::now() + Duration::from_secs(3);

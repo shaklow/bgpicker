@@ -544,7 +544,7 @@ fn daemon_static_mode_backdrop_engine_and_error_rollback() {
         paths: paths.clone(),
         project_dir: proj.clone(),
         restore_on_start: true,
-        enable_niri: false,
+        enable_umbriel: false,
         enable_settings_watch: false,
     };
     let mut daemon = DaemonInstance::start_with_backends(opts, renderer.clone(), video.clone())
@@ -704,25 +704,25 @@ fn daemon_static_mode_backdrop_engine_and_error_rollback() {
 }
 
 #[test]
-fn daemon_niri_stream_and_inotify_settings_reload() {
-    let tmp = TempDir::new("niri-inotify");
+fn daemon_umbriel_stream_and_inotify_settings_reload() {
+    let tmp = TempDir::new("umbriel-inotify");
     let paths = isolated_paths(tmp.path());
     let proj = tmp.path().join("proj");
     fs::create_dir_all(&proj).unwrap();
 
-    // Fake niri socket emitting workspace + window + overview events.
-    let niri_sock = tmp.path().join("niri.sock");
-    let listener = UnixListener::bind(&niri_sock).unwrap();
-    let niri_thread = thread::spawn(move || {
+    // Fake umbriel socket emitting workspace + window + overview events.
+    let umbriel_sock = tmp.path().join("umbriel.sock");
+    let listener = UnixListener::bind(&umbriel_sock).unwrap();
+    let umbriel_thread = thread::spawn(move || {
         if let Ok((mut stream, _)) = listener.accept() {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut req = String::new();
             let _ = reader.read_line(&mut req);
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&req).unwrap()["cmd"], "subscribe");
             let lines = [
-                r#"{"Ok":"Handled"}"#,
-                r#"{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"output":"DP-1","is_active":true,"is_focused":true,"active_window_id":2}]}}"#,
-                r#"{"WindowsChanged":{"windows":[{"id":1,"workspace_id":1,"is_focused":false,"is_floating":false,"layout":{"pos_in_scrolling_layout":[1,1]}},{"id":2,"workspace_id":1,"is_focused":true,"is_floating":false,"layout":{"pos_in_scrolling_layout":[3,1]}}]}}"#,
-                r#"{"OverviewOpenedOrClosed":{"is_open":true}}"#,
+                r#"{"event":"workspaces","data":[{"id":"ws-1","output":"DP-1","layout":"scrolling","active":true,"focused":true,"focused_window":"2"}]}"#,
+                r#"{"event":"windows","data":[{"id":"1","workspace":"ws-1","column":0},{"id":"2","workspace":"ws-1","column":1,"focused":true}]}"#,
+                r#"{"event":"overview","data":{"open":true,"mode":"workspaces"}}"#,
             ];
             for line in lines {
                 let _ = writeln!(stream, "{line}");
@@ -732,8 +732,8 @@ fn daemon_niri_stream_and_inotify_settings_reload() {
         }
     });
 
-    // Note: NiriClientConfig::from_env reads NIRI_SOCKET, so we set it scoped here
-    // or test NiriUpdate via actor handle + SettingsWatcher directly.
+    // Note: UmbrielClientConfig::from_env reads UMBRIEL_SOCKET, so we set it scoped here
+    // or test UmbrielUpdate via actor handle + SettingsWatcher directly.
     let renderer = Arc::new(MockRenderer::new());
     let video = Arc::new(MockVideo::new());
 
@@ -741,7 +741,7 @@ fn daemon_niri_stream_and_inotify_settings_reload() {
         paths: paths.clone(),
         project_dir: proj,
         restore_on_start: false,
-        enable_niri: false,
+        enable_umbriel: false,
         enable_settings_watch: true,
     };
     let mut daemon = DaemonInstance::start_with_backends(opts, renderer.clone(), video.clone())
@@ -749,11 +749,11 @@ fn daemon_niri_stream_and_inotify_settings_reload() {
     let actor = daemon.actor_handle();
     let client = IpcClient::new(daemon.socket_path());
 
-    // Drive niri events through NiriWatcher explicitly targeting our test socket.
-    let watcher = bgpicker_core::niri::NiriWatcher::spawn(
-        bgpicker_core::niri::NiriClientConfig::new(&niri_sock),
+    // Drive umbriel events through UmbrielWatcher explicitly targeting our test socket.
+    let watcher = bgpicker_core::umbriel::UmbrielWatcher::spawn(
+        bgpicker_core::umbriel::UmbrielClientConfig::new(&umbriel_sock),
         move |connected, state| {
-            actor.send_niri_update(connected, state.clone());
+            actor.send_umbriel_update(connected, state.clone());
         },
     );
 
@@ -763,7 +763,7 @@ fn daemon_niri_stream_and_inotify_settings_reload() {
     while Instant::now() < deadline {
         if let Ok(resp) = client.call(&Request::Status) {
             if let Some(ResponseData::Status(st)) = resp.data {
-                if st.niri_connected && st.overview_open {
+                if st.umbriel_connected && st.overview_open {
                     overview_seen = true;
                     focused_output_seen = st.focused_output;
                     break;
@@ -772,7 +772,7 @@ fn daemon_niri_stream_and_inotify_settings_reload() {
         }
         thread::sleep(Duration::from_millis(20));
     }
-    assert!(overview_seen, "expected niri overview_open=true in status");
+    assert!(overview_seen, "expected umbriel overview_open=true in status");
     assert_eq!(focused_output_seen.as_deref(), Some("DP-1"));
     assert!(video.overview_history.lock().unwrap().contains(&true));
     assert!(renderer.take_ops().iter().any(|op| matches!(
@@ -808,7 +808,7 @@ fn daemon_niri_stream_and_inotify_settings_reload() {
 
     watcher.stop();
     daemon.shutdown();
-    let _ = niri_thread.join();
+    let _ = umbriel_thread.join();
 }
 
 #[test]
@@ -836,7 +836,7 @@ fn startup_video_failure_falls_back_to_static_simple() {
         paths: paths.clone(),
         project_dir: proj,
         restore_on_start: true,
-        enable_niri: false,
+        enable_umbriel: false,
         enable_settings_watch: false,
     };
     let mut daemon = DaemonInstance::start_with_backends(opts, renderer.clone(), video)
@@ -940,7 +940,7 @@ fn end_to_end_bgpickerctl_and_live_wayland_daemon() {
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_CACHE_HOME", root.join("cache"))
             .env("XDG_STATE_HOME", root.join("state"))
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .env("BGPICKER_DAEMON", daemon_bin)
             .output()
             .expect("run bgpickerctl")
@@ -1032,7 +1032,7 @@ fn foreground_backdrop_sync_custom_combos_and_overrides() {
         paths: paths.clone(),
         project_dir: proj.clone(),
         restore_on_start: false,
-        enable_niri: false,
+        enable_umbriel: false,
         enable_settings_watch: false,
     };
     let mut daemon = DaemonInstance::start_with_backends(opts, renderer.clone(), video.clone())
@@ -1053,7 +1053,7 @@ fn foreground_backdrop_sync_custom_combos_and_overrides() {
             .env("XDG_CONFIG_HOME", tmp.path().join("config"))
             .env("XDG_CACHE_HOME", tmp.path().join("cache"))
             .env("XDG_STATE_HOME", tmp.path().join("state"))
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -1331,7 +1331,7 @@ fn ctl_simple_mode_lifecycle_rules_headless() {
             .env("XDG_STATE_HOME", root.join("state"))
             .env("XDG_RUNTIME_DIR", root.join("runtime"))
             .env("PATH", &path_env)
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -1343,7 +1343,7 @@ fn ctl_simple_mode_lifecycle_rules_headless() {
             paths: paths.clone(),
             project_dir: proj.clone(),
             restore_on_start,
-            enable_niri: false,
+            enable_umbriel: false,
             enable_settings_watch: false,
         };
         let mut daemon = DaemonInstance::start_with_backends(opts, renderer.clone(), video)
@@ -1595,7 +1595,7 @@ fn end_to_end_live_wayland_simple_engine_handoff() {
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("XDG_CACHE_HOME", root.join("cache"))
             .env("XDG_STATE_HOME", root.join("state"))
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .env("BGPICKER_DAEMON", daemon_bin)
             .output()
             .expect("run bgpickerctl")
@@ -1674,7 +1674,7 @@ fn clear_cache_cli_parser_and_actor_trim_behavior() {
         paths,
         project_dir: proj,
         restore_on_start: false,
-        enable_niri: false,
+        enable_umbriel: false,
         enable_settings_watch: false,
     };
     let mut daemon = DaemonInstance::start_with_backends(
@@ -1833,7 +1833,7 @@ fn ctl_picker_ipc_forwarding_spawn_and_close_lifecycle() {
             .env("BGPICKER_PICKER", &fake_picker)
             .env("BGPICKER_PICKER_SOCKET", &picker_sock)
             .env_remove("BGPICKER_USE_QS")
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -1856,7 +1856,7 @@ fn ctl_picker_ipc_forwarding_spawn_and_close_lifecycle() {
         paths: paths.clone(),
         project_dir: proj.clone(),
         restore_on_start: false,
-        enable_niri: false,
+        enable_umbriel: false,
         enable_settings_watch: false,
     };
     let mut daemon = DaemonInstance::start_with_backends(opts, renderer, video)
@@ -2003,7 +2003,7 @@ fn cross_mode_media_switch_applies_modes_atomically_without_pre_snap() {
         paths,
         project_dir: proj,
         restore_on_start: false,
-        enable_niri: false,
+        enable_umbriel: false,
         enable_settings_watch: false,
     };
     let mut daemon = DaemonInstance::start_with_backends(opts, renderer.clone(), video)
@@ -2234,7 +2234,7 @@ fn startup_seed_and_settle_smoothly_transition_static_parallax_and_video() {
             paths: paths.clone(),
             project_dir: proj.clone(),
             restore_on_start: false,
-            enable_niri: false,
+            enable_umbriel: false,
             enable_settings_watch: false,
         },
         renderer.clone(),
@@ -2298,7 +2298,7 @@ fn startup_seed_and_settle_smoothly_transition_static_parallax_and_video() {
             paths: paths.clone(),
             project_dir: proj.clone(),
             restore_on_start: false,
-            enable_niri: false,
+            enable_umbriel: false,
             enable_settings_watch: false,
         },
         renderer.clone(),
@@ -2483,7 +2483,7 @@ except FileNotFoundError:
             .env("TEST_FRONT_PID_FILE", paths.startup_placeholder_front_pid_file())
             .env("TEST_BACK_PID_FILE", paths.startup_placeholder_back_pid_file())
             .env("TEST_IPC_TRACE", &ipc_trace)
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -2686,7 +2686,7 @@ srv.close()
             .env("BGPICKER_DAEMON", &fake_daemon)
             .env("BGPICKER_SWAYBG", &fake_swaybg)
             .env("BGPICKER_PLACEHOLDER_SETTLE_MS", "20")
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -2786,7 +2786,7 @@ fn actor_writes_and_updates_startup_splash_fg_bin_and_disk_clear_removes_it() {
             paths: paths.clone(),
             project_dir: proj.clone(),
             restore_on_start: false,
-            enable_niri: false,
+            enable_umbriel: false,
             enable_settings_watch: false,
         },
         renderer,
@@ -3017,7 +3017,7 @@ if os.path.exists(sock_path):
             .env("BGPICKER_SPLASH", &fake_splash)
             .env("BGPICKER_PLACEHOLDER_SETTLE_MS", "20")
             .env("TEST_EVENTS_LOG", &events_log)
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -3202,7 +3202,7 @@ if os.path.exists(sock_path):
     .unwrap();
     fs::set_permissions(&fake_daemon, fs::Permissions::from_mode(0o755)).unwrap();
 
-    // Start independent external splash process (just like `niri/config.kdl` does).
+    // Start independent external splash process (just like `umbriel/config.toml` does).
     let mut ext_child = Command::new(&ext_splash)
         .env("TEST_EVENTS_LOG", &events_log)
         .env("TEST_LOCK_FILE", paths.startup_placeholder_lock_file())
@@ -3233,7 +3233,7 @@ if os.path.exists(sock_path):
             .env("BGPICKER_SPLASH", &dup_trap)
             .env("TEST_EVENTS_LOG", &events_log)
             .env("TEST_PID_FILE", paths.startup_placeholder_front_pid_file())
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -3393,7 +3393,7 @@ if os.path.exists(sock_path):
             .env("TEST_EVENTS_LOG", &events_log)
             .env_remove("BGPICKER_SPLASH")
             .env_remove("BGPICKER_SWAYBG")
-            .env_remove("NIRI_SOCKET")
+            .env_remove("UMBRIEL_SOCKET")
             .output()
             .expect("run bgpickerctl")
     };
@@ -3441,7 +3441,7 @@ fn layered_catalog_filters_scenes_and_engine_preserves_static_wallpaper() {
     let mut daemon = DaemonInstance::start_with_backends(
         DaemonOptions {
             paths: paths.clone(), project_dir: proj.clone(), restore_on_start: false,
-            enable_niri: false, enable_settings_watch: false,
+            enable_umbriel: false, enable_settings_watch: false,
         },
         renderer.clone(), Arc::new(MockVideo::new()),
     ).unwrap();
@@ -3519,7 +3519,7 @@ fn layered_supports_backdrop_parallax_and_startup_placeholders() {
             paths: paths.clone(),
             project_dir: proj.clone(),
             restore_on_start: false,
-            enable_niri: false,
+            enable_umbriel: false,
             enable_settings_watch: false,
         },
         renderer.clone(),
@@ -3618,7 +3618,7 @@ fn config_toml_hot_reload_state_separation_custom_paths_and_hooks() {
             paths: paths.clone(),
             project_dir: proj.clone(),
             restore_on_start: false,
-            enable_niri: false,
+            enable_umbriel: false,
             enable_settings_watch: true,
         },
         renderer.clone(),
@@ -3810,7 +3810,7 @@ fn reapplying_same_static_wallpaper_skips_transition_animation() {
             paths: paths.clone(),
             project_dir: proj,
             restore_on_start: true,
-            enable_niri: false,
+            enable_umbriel: false,
             enable_settings_watch: false,
         },
         renderer.clone(),

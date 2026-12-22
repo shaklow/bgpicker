@@ -568,7 +568,7 @@ fn main() {
             return;
         };
         let project_dir = resolve_project_dir(opts.project_dir.take());
-        let (fg_img, bg_img) = resolve_startup_placeholders(&paths, &project_dir, &persisted);
+        let (fg_img, _) = resolve_startup_placeholders(&paths, &project_dir, &persisted);
         if opts.fg_bin.is_none() && persisted.placeholder_cache {
             let bin = paths.startup_splash_fg_bin_file();
             if bin.is_file() {
@@ -578,9 +578,7 @@ fn main() {
         if opts.fg_image.is_none() {
             opts.fg_image = fg_img;
         }
-        if opts.bg_image.is_none() {
-            opts.bg_image = bg_img;
-        }
+
         if opts.fg_bin.is_none() && opts.fg_image.is_none() && opts.bg_image.is_none() {
             return;
         }
@@ -591,6 +589,9 @@ fn main() {
         try_acquire_splash_lock(&paths)
     };
 
+    // Umbriel mirrors a single background; preserve a legacy --bg-image only as a last-resort foreground.
+    if opts.fg_image.is_none() && opts.fg_bin.is_none() { opts.fg_image=opts.bg_image.take(); }
+    opts.bg_image=None;
     let sig_pipe = match SignalSelfPipe::install() {
         Ok(p) => p,
         Err(err) => {

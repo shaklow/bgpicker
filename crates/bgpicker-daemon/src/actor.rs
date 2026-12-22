@@ -14,7 +14,7 @@ use bgpicker_core::catalog::{
     cached_startup_placeholder_path, prepare_startup_placeholder,
 };
 use bgpicker_core::config::BgPickerConfig;
-use bgpicker_core::niri::NiriState;
+use bgpicker_core::umbriel::UmbrielState;
 use bgpicker_core::paths::{
     atomic_write_text, BackdropParallax, BgPickerPaths, EngineKind, PersistedState, VideoMode,
     WallpaperMode,
@@ -52,7 +52,7 @@ pub struct SharedStatusSnapshot {
     pub config: BgPickerConfig,
     pub global_config: GlobalConfig,
     pub busy: bool,
-    pub niri_connected: bool,
+    pub umbriel_connected: bool,
     pub overview_open: bool,
     pub focused_output: Option<String>,
     pub last_error: Option<String>,
@@ -63,9 +63,9 @@ pub enum ActorMsg {
         req: Request,
         reply: Sender<Response>,
     },
-    NiriUpdate {
+    UmbrielUpdate {
         connected: bool,
-        state: NiriState,
+        state: UmbrielState,
     },
     SettingsChanged,
     Shutdown,
@@ -89,8 +89,8 @@ impl DaemonActorHandle {
         &self.project_dir
     }
 
-    pub fn send_niri_update(&self, connected: bool, state: NiriState) {
-        let _ = self.tx.send(ActorMsg::NiriUpdate { connected, state });
+    pub fn send_umbriel_update(&self, connected: bool, state: UmbrielState) {
+        let _ = self.tx.send(ActorMsg::UmbrielUpdate { connected, state });
     }
 
     pub fn notify_settings_changed(&self) {
@@ -200,7 +200,7 @@ impl DaemonActorHandle {
             transition: snap.config.transition,
             parallax: snap.config.parallax,
             busy: snap.busy,
-            niri_connected: snap.niri_connected,
+            umbriel_connected: snap.umbriel_connected,
             overview_open: snap.overview_open,
             focused_output: snap.focused_output,
             outputs,
@@ -246,7 +246,7 @@ impl DaemonActor {
             config,
             global_config: global_config.clone(),
             busy: false,
-            niri_connected: false,
+            umbriel_connected: false,
             overview_open: false,
             focused_output: None,
             last_error: config_err.clone(),
@@ -271,8 +271,8 @@ impl DaemonActor {
             state: persisted,
             global_config,
             config,
-            niri_connected: false,
-            niri_state: NiriState::initial(),
+            umbriel_connected: false,
+            umbriel_state: UmbrielState::initial(),
             last_output_progress: std::collections::HashMap::new(),
             last_error: config_err,
             restored_once: false,
@@ -324,8 +324,8 @@ struct ActorRunner {
     state: PersistedState,
     global_config: GlobalConfig,
     config: BgPickerConfig,
-    niri_connected: bool,
-    niri_state: NiriState,
+    umbriel_connected: bool,
+    umbriel_state: UmbrielState,
     last_output_progress: std::collections::HashMap<String, f32>,
     last_error: Option<String>,
     restored_once: bool,
@@ -370,7 +370,7 @@ impl ActorRunner {
             .set_mode(bg_parallax, Some(0), LayerTargets::BackdropOnly);
         let _ = self
             .renderer
-            .set_overview_open(self.niri_state.overview_open);
+            .set_overview_open(self.umbriel_state.overview_open);
     }
 
     fn publish_snapshot(&self, busy: bool) {
@@ -388,9 +388,9 @@ impl ActorRunner {
                 config: self.config,
                 global_config: self.global_config.clone(),
                 busy,
-                niri_connected: self.niri_connected,
-                overview_open: self.niri_state.overview_open,
-                focused_output: self.niri_state.focused_output.clone(),
+                umbriel_connected: self.umbriel_connected,
+                overview_open: self.umbriel_state.overview_open,
+                focused_output: self.umbriel_state.focused_output.clone(),
                 last_error: self.last_error.clone(),
             };
         }
@@ -410,8 +410,8 @@ impl ActorRunner {
                     }
                     self.publish_snapshot(false);
                 }
-                ActorMsg::NiriUpdate { connected, state } => {
-                    self.handle_niri_update(connected, state);
+                ActorMsg::UmbrielUpdate { connected, state } => {
+                    self.handle_umbriel_update(connected, state);
                     self.publish_snapshot(false);
                 }
                 ActorMsg::Command { req, reply } => {
@@ -429,30 +429,27 @@ impl ActorRunner {
         }
     }
 
-    fn handle_niri_update(&mut self, connected: bool, next: NiriState) {
-        let prev_overview = self.niri_state.overview_open;
-        let prev_connected = self.niri_connected;
-        self.niri_connected = connected;
-        self.niri_state = next;
+    fn handle_umbriel_update(&mut self, connected: bool, next: UmbrielState) {
+        let prev_overview = self.umbriel_state.overview_open;
+        let prev_connected = self.umbriel_connected;
+        self.umbriel_connected = connected;
+        self.umbriel_state = next;
 
-        if self.niri_state.overview_open != prev_overview || !prev_connected {
-            self.video.set_overview_open(self.niri_state.overview_open);
+        if self.umbriel_state.overview_open != prev_overview || !prev_connected {
+            self.video.set_overview_open(self.umbriel_state.overview_open);
             let _ = self
                 .renderer
-                .set_overview_open(self.niri_state.overview_open);
+                .set_overview_open(self.umbriel_state.overview_open);
         }
 
-        if !connected {
-            return;
-        }
-
+        // The watcher sends an empty snapshot on disconnect; center stale outputs.
         let mut output_names: Vec<String> = self
             .renderer
             .snapshots()
             .into_iter()
             .map(|o| o.name)
             .collect();
-        for ws in &self.niri_state.workspaces {
+        for ws in &self.umbriel_state.workspaces {
             if let Some(ref name) = ws.output {
                 if !output_names.iter().any(|n| n == name) {
                     output_names.push(name.clone());
@@ -474,7 +471,7 @@ impl ActorRunner {
 
         let col_span = self.config.parallax.column_span as usize;
         for name in output_names {
-            let progress = self.niri_state.progress(&name, col_span) as f32;
+            let progress = self.umbriel_state.progress(&name, col_span) as f32;
             let changed = self
                 .last_output_progress
                 .get(&name)
@@ -842,7 +839,7 @@ impl ActorRunner {
                     self.wait_and_retire_startup_placeholder();
                     return Ok(());
                 }
-                if self.niri_connected {
+                if self.umbriel_connected {
                     let dur = self.config.parallax.duration_ms;
                     for (name, &progress) in &self.last_output_progress {
                         if (progress - 0.5).abs() > 1e-5 {
@@ -1327,7 +1324,7 @@ impl ActorRunner {
 
         let ready = self.video.open_and_wait(
             &canonical,
-            self.niri_state.overview_open,
+            self.umbriel_state.overview_open,
             Duration::from_secs(15),
         )?;
 

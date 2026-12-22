@@ -8,7 +8,6 @@ use bgpicker_core::{
         resolve_transition_with_rng, set_transition_type, TransitionType,
     },
     math::{file_url, geometry, mode_geometry},
-    niri::{NiriClientConfig, NiriEvent, NiriState, NiriWatcher, Window, WindowLayout, Workspace},
     paths::{
         atomic_write_text, BackdropParallax, BgPickerPaths, EngineKind, PersistedState, VideoMode,
         WallpaperMode,
@@ -58,70 +57,6 @@ impl Drop for TempDir {
     }
 }
 
-fn make_window(
-    id: u64,
-    workspace_id: u64,
-    col: Option<i64>,
-    focused: bool,
-    floating: bool,
-) -> Window {
-    Window {
-        id,
-        workspace_id: Some(workspace_id),
-        is_focused: focused,
-        is_floating: floating,
-        layout: Some(WindowLayout {
-            pos_in_scrolling_layout: col.map(|c| vec![c, 1]),
-        }),
-    }
-}
-
-fn niri_fixture() -> NiriState {
-    let s = NiriState::initial().reduce(NiriEvent::WorkspacesChanged {
-        workspaces: vec![
-            Workspace {
-                id: 1,
-                idx: 1,
-                name: None,
-                output: Some("DP-1".into()),
-                is_urgent: false,
-                is_active: true,
-                is_focused: true,
-                active_window_id: Some(2),
-            },
-            Workspace {
-                id: 2,
-                idx: 2,
-                name: None,
-                output: Some("DP-1".into()),
-                is_urgent: false,
-                is_active: false,
-                is_focused: false,
-                active_window_id: Some(4),
-            },
-            Workspace {
-                id: 3,
-                idx: 1,
-                name: None,
-                output: Some("DP-2".into()),
-                is_urgent: false,
-                is_active: true,
-                is_focused: false,
-                active_window_id: Some(5),
-            },
-        ],
-    });
-    s.reduce(NiriEvent::WindowsChanged {
-        windows: vec![
-            make_window(1, 1, Some(1), false, false),
-            make_window(2, 1, Some(3), true, false),
-            make_window(3, 1, Some(3), false, false),
-            make_window(4, 2, Some(1), false, false),
-            make_window(5, 3, Some(1), false, false),
-        ],
-    })
-}
-
 #[test]
 fn math_panorama_covers_without_upscaling_zoom() {
     let g = geometry(1920.0, 1080.0, 7200.0, 2400.0, 1.12);
@@ -164,236 +99,6 @@ fn math_file_url_escapes_special_characters() {
     assert_eq!(
         file_url("/tmp/中文 #%.png"),
         "file:///tmp/%E4%B8%AD%E6%96%87%20%23%25.png"
-    );
-}
-
-#[test]
-fn niri_columns_are_deduplicated_and_ranked_not_raw_indices() {
-    let s = niri_fixture();
-    assert!((s.progress("DP-1", 6) - 0.2).abs() < 1e-12);
-    assert!((s.progress("DP-1", 0) - 1.0).abs() < 1e-12);
-    assert!((s.progress("DP-2", 6) - 0.0).abs() < 1e-12);
-    assert!((s.progress("unplugged", 6) - 0.5).abs() < 1e-12);
-}
-
-#[test]
-fn niri_floating_focus_remembers_previous_tiled_column() {
-    let mut s = niri_fixture();
-    s = s.reduce(NiriEvent::WindowOpenedOrChanged {
-        window: make_window(9, 1, None, true, true),
-    });
-    s = s.reduce(NiriEvent::WorkspaceActiveWindowChanged {
-        workspace_id: 1,
-        active_window_id: Some(9),
-    });
-    assert!((s.progress("DP-1", 6) - 0.2).abs() < 1e-12);
-    s = s.reduce(NiriEvent::WindowClosed { id: 2 });
-    s = s.reduce(NiriEvent::WindowClosed { id: 3 });
-    assert!((s.progress("DP-1", 6) - 0.0).abs() < 1e-12);
-}
-
-#[test]
-fn niri_workspace_activation_affects_only_its_output() {
-    let s = niri_fixture().reduce(NiriEvent::WorkspaceActivated {
-        id: 2,
-        focused: true,
-    });
-    assert!(!s.workspaces[0].is_active);
-    assert!(s.workspaces[1].is_active);
-    assert!(s.workspaces[2].is_active);
-    assert!((s.progress("DP-1", 6) - 0.0).abs() < 1e-12);
-}
-
-#[test]
-fn niri_layout_event_moves_focus_and_empty_workspace_centers() {
-    let mut s = niri_fixture();
-    s = s.reduce(NiriEvent::WindowLayoutsChanged {
-        changes: vec![(
-            2,
-            WindowLayout {
-                pos_in_scrolling_layout: Some(vec![5, 1]),
-            },
-        )],
-    });
-    assert!((s.progress("DP-1", 6) - 0.4).abs() < 1e-12);
-    s = s.reduce(NiriEvent::WindowsChanged { windows: vec![] });
-    assert!((s.progress("DP-1", 6) - 0.5).abs() < 1e-12);
-}
-
-#[test]
-fn niri_unknown_events_and_overview_tracking() {
-    let mut s = niri_fixture();
-    let unchanged = s
-        .reduce_json_line(r#"{"NewFutureEvent":{"extra":42}}"#)
-        .expect("unknown event should parse");
-    assert_eq!(unchanged, s);
-
-    s = s
-        .reduce_json_line(r#"{"OverviewOpenedOrClosed":{"is_open":true}}"#)
-        .unwrap();
-    assert!(s.overview_open);
-
-    s = s
-        .reduce_json_line(r#"{"WorkspacesChanged":{"workspaces":[]}}"#)
-        .unwrap();
-    assert!(s.last_columns.is_empty());
-    assert!(s.overview_open);
-
-    s = s
-        .reduce_json_line(r#"{"OverviewOpenedOrClosed":{"is_open":false}}"#)
-        .unwrap();
-    assert!(!s.overview_open);
-}
-
-#[test]
-fn niri_focused_output_tracks_workspaces_and_window_focus() {
-    assert_eq!(NiriState::initial().focused_output, None);
-
-    let mut s = niri_fixture();
-    assert_eq!(s.focused_output.as_deref(), Some("DP-1"));
-
-    // Activating a workspace with focused=true switches focused_output.
-    s = s.reduce(NiriEvent::WorkspaceActivated {
-        id: 3,
-        focused: true,
-    });
-    assert_eq!(s.focused_output.as_deref(), Some("DP-2"));
-
-    // Activating another workspace with focused=false preserves focused_output.
-    s = s.reduce(NiriEvent::WorkspaceActivated {
-        id: 2,
-        focused: false,
-    });
-    assert_eq!(s.focused_output.as_deref(), Some("DP-2"));
-
-    // Focusing a window on DP-1 switches focused_output to DP-1.
-    s = s.reduce(NiriEvent::WindowFocusChanged { id: Some(1) });
-    assert_eq!(s.focused_output.as_deref(), Some("DP-1"));
-
-    // Unfocusing windows keeps the focused workspace's output.
-    s = s.reduce(NiriEvent::WindowFocusChanged { id: None });
-    assert_eq!(s.focused_output.as_deref(), Some("DP-1"));
-
-    // Opening/changing a focused window on DP-2 updates focused_output.
-    s = s.reduce(NiriEvent::WindowOpenedOrChanged {
-        window: make_window(99, 3, Some(2), true, false),
-    });
-    assert_eq!(s.focused_output.as_deref(), Some("DP-2"));
-
-    // Overview toggle preserves focused_output.
-    s = s.reduce(NiriEvent::OverviewOpenedOrClosed { is_open: true });
-    assert_eq!(s.focused_output.as_deref(), Some("DP-2"));
-
-    // Fallback: if no workspace is marked is_focused, derive from the focused window's workspace.
-    s = s.reduce(NiriEvent::WorkspacesChanged {
-        workspaces: vec![
-            Workspace {
-                id: 1,
-                idx: 1,
-                name: None,
-                output: Some("DP-1".into()),
-                is_urgent: false,
-                is_active: true,
-                is_focused: false,
-                active_window_id: Some(1),
-            },
-            Workspace {
-                id: 3,
-                idx: 1,
-                name: None,
-                output: Some("DP-2".into()),
-                is_urgent: false,
-                is_active: true,
-                is_focused: false,
-                active_window_id: Some(99),
-            },
-        ],
-    });
-    assert_eq!(s.focused_output.as_deref(), Some("DP-2"));
-
-    // Clearing workspaces clears focused_output.
-    s = s.reduce(NiriEvent::WorkspacesChanged { workspaces: vec![] });
-    assert_eq!(s.focused_output, None);
-}
-
-#[test]
-fn niri_socket_streams_events_resets_state_and_reconnects() {
-    let tmp = TempDir::new("niri-sock");
-    let sock_path = tmp.path().join("niri.sock");
-    let listener = UnixListener::bind(&sock_path).expect("bind mock niri socket");
-
-    let server = thread::spawn(move || {
-        // First connection: send handshake, workspaces, overview open, then drop.
-        {
-            let (stream, _) = listener.accept().expect("accept 1");
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut writer = stream;
-            let mut req = String::new();
-            reader.read_line(&mut req).unwrap();
-            assert_eq!(req.trim(), "\"EventStream\"");
-            writeln!(writer, r#"{{"Ok":"Handled"}}"#).unwrap();
-            writeln!(
-                writer,
-                r#"{{"WorkspacesChanged":{{"workspaces":[{{"id":10,"output":"DP-1","is_active":true}}]}}}}"#
-            )
-            .unwrap();
-            writeln!(writer, r#"{{"OverviewOpenedOrClosed":{{"is_open":true}}}}"#).unwrap();
-            writer.flush().unwrap();
-            thread::sleep(Duration::from_millis(80));
-        }
-
-        // Second connection (after disconnect): state must reset cleanly before new snapshot.
-        let (stream, _) = listener.accept().expect("accept 2");
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut writer = stream;
-        let mut req = String::new();
-        reader.read_line(&mut req).unwrap();
-        assert_eq!(req.trim(), "\"EventStream\"");
-        writeln!(writer, r#"{{"Ok":"Handled"}}"#).unwrap();
-        writeln!(
-            writer,
-            r#"{{"WorkspacesChanged":{{"workspaces":[{{"id":20,"output":"eDP-1","is_active":true}}]}}}}"#
-        )
-        .unwrap();
-        writer.flush().unwrap();
-        thread::sleep(Duration::from_millis(120));
-    });
-
-    let (tx, rx) = mpsc::channel();
-    let mut cfg = NiriClientConfig::new(&sock_path);
-    cfg.reconnect_interval = Duration::from_millis(40);
-    cfg.read_timeout = Some(Duration::from_millis(40));
-
-    let watcher = NiriWatcher::spawn(cfg, move |connected, state| {
-        let _ = tx.send((connected, state.clone()));
-    });
-
-    let deadline = Instant::now() + Duration::from_secs(4);
-    let mut saw_overview_open = false;
-    let mut saw_reconnect_workspace = false;
-
-    while Instant::now() < deadline && !(saw_overview_open && saw_reconnect_workspace) {
-        if let Ok((connected, state)) = rx.recv_timeout(Duration::from_millis(50)) {
-            if connected && state.overview_open && state.workspaces.iter().any(|w| w.id == 10) {
-                saw_overview_open = true;
-            }
-            if connected
-                && !state.overview_open
-                && state.workspaces.len() == 1
-                && state.workspaces[0].id == 20
-            {
-                saw_reconnect_workspace = true;
-            }
-        }
-    }
-
-    watcher.stop();
-    server.join().unwrap();
-
-    assert!(saw_overview_open, "never observed first stream overview_open");
-    assert!(
-        saw_reconnect_workspace,
-        "never observed state reset + reconnected workspace"
     );
 }
 
@@ -742,7 +447,7 @@ fn protocol_ipc_roundtrip_over_unix_socket() {
                     transition: Default::default(),
                     parallax: Default::default(),
                     busy: false,
-                    niri_connected: true,
+                    umbriel_connected: true,
                     overview_open: false,
                     focused_output: Some("DP-1".into()),
                     outputs: vec![OutputStatus {
@@ -772,7 +477,7 @@ fn protocol_ipc_roundtrip_over_unix_socket() {
     match status.data {
         Some(ResponseData::Status(st)) => {
             assert_eq!(st.mode, WallpaperMode::Parallax);
-            assert!(st.niri_connected);
+            assert!(st.umbriel_connected);
             assert_eq!(st.focused_output.as_deref(), Some("DP-1"));
             assert_eq!(st.outputs.len(), 1);
             assert_eq!(st.outputs[0].name, "DP-1");

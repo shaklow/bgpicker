@@ -1,0 +1,56 @@
+name: Umbriel Linux
+on:
+  push:
+    branches: [umbriel-arm64]
+  pull_request:
+    branches: [umbriel-arm64]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: umbriel-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    name: Native ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+          - { runner: ubuntu-24.04, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie
+    timeout-minutes: 35
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      EGL_PLATFORM: surfaceless
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Native build and test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libdrm-dev libwayland-dev libxkbcommon-dev libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri imagemagick ffmpeg python3 fonts-noto-cjk procps file swaybg
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Rust stable
+        run: |
+          curl -fsSLo /tmp/rustup-init.sh https://sh.rustup.rs
+          sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Verify native architecture and build locked workspace
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          rustc -vV
+          cargo build --locked --workspace
+          file target/debug/bgpickerctl
+          target/debug/bgpickerctl --help
+          BGPICKERCTL="$PWD/target/debug/bgpickerctl" ./bgpicker.sh mode
+      - name: IPC, geometry, software rendering and media
+        run: |
+          cargo test --locked --workspace -- --test-threads=1
+      - name: Install and launcher regressions
+        run: python3 -m unittest discover -s tests
