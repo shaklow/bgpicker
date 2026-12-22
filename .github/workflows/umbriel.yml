@@ -58,18 +58,30 @@ jobs:
   umbriel-session:
     name: Real Umbriel, headless (x86_64)
     runs-on: ubuntu-24.04
-    container: archlinux:base
     timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
-      - name: Install official Arch packages
-        run: |
-          pacman -Syu --noconfirm --needed base-devel git rust pkgconf umbriel mesa libglvnd wayland libxkbcommon ffmpeg libdrm imagemagick noto-fonts-cjk ttf-dejavu python jq
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Prepare the hosted runner's software DMA buffer allocator
+        run: |
+          if [ ! -c /dev/udmabuf ]; then
+            if ! sudo modprobe udmabuf; then
+              sudo apt-get update
+              sudo apt-get install --no-install-recommends -y "linux-modules-extra-$(uname -r)"
+              sudo modprobe udmabuf
+            fi
+            sudo udevadm settle
+          fi
+          test -c /dev/udmabuf
       - name: Build and exercise real application entry points in a disposable session
         run: |
-          cargo build --workspace --locked
-          timeout 120 bash tests/umbriel-smoke.sh
+          # The compositor's OpenGL renderer needs a DMA-capable allocator,
+          # including for llvmpipe with no DRM card. Only pass that one device.
+          docker run --rm --device=/dev/udmabuf:/dev/udmabuf:rw \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/src,readonly" -w /src \
+            -e CARGO_TARGET_DIR=/tmp/build -e CARGO_PROFILE_DEV_DEBUG=0 \
+            -e BGPICKER_TEST_BINDIR=/tmp/build/debug archlinux:base bash -eu -c '
+            pacman -Syu --noconfirm --needed base-devel git rust pkgconf umbriel mesa libglvnd wayland libxkbcommon ffmpeg libdrm imagemagick noto-fonts-cjk ttf-dejavu python jq
+            cargo build --workspace --locked
+            timeout 120 bash tests/umbriel-smoke.sh'

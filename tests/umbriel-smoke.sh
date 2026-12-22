@@ -11,6 +11,11 @@ export BGPICKERCTL="$ctl" BGPICKER_DAEMON="$bin/bgpicker-daemon" BGPICKER_PICKER
 export WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_FORCE_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1 BGPICKER_VIDEO_HW=software
 mkdir -p "$HOME" "$XDG_CONFIG_HOME/umbriel"; mkdir -m 700 "$XDG_RUNTIME_DIR"
 finish(){ rc=$?; set +e
+  if ((rc)) && [[ -S "${UMBRIEL_SOCKET:-}" ]]; then
+    "$ctl" status --no-start --json >&2 || :
+    umbriel layers --json >&2 || :
+    umbriel outputs --json >&2 || :
+  fi
   if [[ -n "${UMBRIEL_SOCKET:-}" ]]; then "$ctl" stop >/dev/null 2>&1; fi
   if [[ -n "$server" ]]; then kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; fi
   if ((rc)); then for f in "$work"/umbriel.log "$XDG_CACHE_HOME"/bgpicker/{daemon,picker}.log; do [[ ! -f "$f" ]] || tail -80 "$f" >&2; done; fi
