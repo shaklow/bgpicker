@@ -61,16 +61,8 @@ int main(int argc, char **argv) {
         if (i == 200) { fputs("No private picker-ready signal\n", stderr); return 4; }
         sleep_ms(50);
     }
-    for (int i = 0; i < 3; ++i) {
-        zwlr_virtual_pointer_v1_motion_absolute(p,now_ms(),490 + (uint32_t)i,450,1000,1000);
-        zwlr_virtual_pointer_v1_frame(p);
-        assert(wl_display_roundtrip(d) >= 0);
-        sleep_ms(80);
-    }
-    zwlr_virtual_pointer_v1_motion_absolute(p,now_ms(),500,450,1000,1000);
-    zwlr_virtual_pointer_v1_frame(p);
-    assert(wl_display_roundtrip(d) >= 0);
-    sleep_ms(120);
+    // A real two-finger scroll holds the existing cursor position. A synthetic absolute
+    // warp can leave the focused overlay on a pointer-only seat and send axes elsewhere.
     if (x || y) {
         // Distinct sub-threshold frames, a small diagonal component, then real axis stops.
         for (int i = 0; i < 6; ++i) {

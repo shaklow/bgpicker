@@ -29,13 +29,24 @@ overlay(){ umbriel layers --json | jq -e --argjson n "$1" '[.[] | select(.namesp
 # With no physical device the compositor initially advertises no pointer capability.
 # Have the fixed-gesture probe create its device before launching each real picker.
 gesture(){
-    local ready="$probe_dir/$1.ready" go="$probe_dir/$1.go" pid
+    local ready="$probe_dir/$1.ready" go="$probe_dir/$1.go" pid mark
+    local log="$XDG_CACHE_HOME/bgpicker/picker.log"
+    mark=0; [[ ! -f "$log" ]] || mark=$(wc -l <"$log")
     "$probe_dir/probe" "$1" "$ready" "$go" & pid=$!
     retry test -f "$ready"
     WAYLAND_DEBUG=client "$launcher" open
-    retry overlay 1; sleep .6
+    retry overlay 1
+    # Observe the actual new picker pointer focus before delivering anything, not a sleep.
+    retry awk -v n="$mark" 'NR>n && /wl_pointer[@#][0-9]+\.enter\(/ {focus=1}
+        NR>n && /wl_pointer[@#][0-9]+\.leave\(/ {focus=0} END{exit !focus}' "$log"
+    sleep .4
     : > "$go"
     wait "$pid"
+    retry awk -v n="$mark" 'NR>n && /wl_pointer[@#][0-9]+\.axis\(/ {seen=1} END{exit !seen}' "$log"
+    if [[ $1 == finger-* ]]; then
+        retry awk -v n="$mark" 'NR>n && /wl_pointer[@#][0-9]+\.axis_stop\(/ {seen=1} END{exit !seen}' "$log"
+    fi
+    echo "PASS: private overlay actually received the $1 axis frames"
 }
 diagnose(){
     local rc=$?
