@@ -9,6 +9,8 @@ pub mod render;
 mod scroll;
 pub mod state;
 pub mod text;
+mod touch;
+pub use touch::TouchPoint;
 pub mod thumbs;
 pub mod wayland;
 

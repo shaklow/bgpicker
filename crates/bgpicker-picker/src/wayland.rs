@@ -1,5 +1,5 @@
 //! Wayland `zwlr_layer_shell_v1` overlay runtime, EGL/GLES rendering, HiDPI fractional scaling,
-//! keyboard/pointer input handling, signal wakeup, and off-thread `bgpicker-daemon` IPC bridge.
+//! keyboard/pointer/touch input handling, signal wakeup, and off-thread `bgpicker-daemon` IPC bridge.
 
 use std::num::NonZeroU32;
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -47,6 +47,7 @@ use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_pointer::{AxisSource, WlPointer};
 use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_client::protocol::wl_touch::{self, WlTouch};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_egl::WlEglSurface;
 use wayland_protocols::wp::cursor_shape::v1::client::{
@@ -76,6 +77,7 @@ use crate::state::{
     PickerActionOut, PickerConfig, PickerInput, PickerUi,
 };
 use crate::text::TextAtlas;
+use crate::TouchPoint;
 use crate::thumbs::{ThumbnailCache, ThumbnailCacheConfig};
 
 const OVERLAY_NAMESPACE: &str = "bgpicker:overlay";
@@ -816,6 +818,8 @@ struct PickerWaylandApp {
     target_output: Option<WlOutput>,
     keyboard: Option<WlKeyboard>,
     pointer: Option<WlPointer>,
+    touch: Option<(WlSeat, WlTouch)>,
+    touch_wire: TouchWire,
     virtual_pointer: Option<ZwlrVirtualPointerV1>,
     cursor_shape_device: Option<WpCursorShapeDeviceV1>,
     pointer_enter_serial: Option<u32>,
@@ -847,7 +851,14 @@ struct PickerWaylandApp {
 }
 
 impl PickerWaylandApp {
+    fn release_touch(&mut self) {
+        self.touch_wire = TouchWire::default();
+        self.ui.handle_input(PickerInput::TouchCancel);
+        if let Some((_, t)) = self.touch.take() && t.version() >= 3 { t.release(); }
+    }
+
     fn teardown_gpu_and_surface(&mut self) {
+        self.release_touch();
         if let Some(tok) = self.pacing_timer.take() {
             self.loop_handle.remove(tok);
         }
@@ -1516,6 +1527,11 @@ impl SeatHandler for PickerWaylandApp {
         seat: WlSeat,
         capability: Capability,
     ) {
+        // Umbriel delivers native contacts (instead of emulating a left-button
+        // drag) when the client has a wl_touch. This also works on touch-only seats.
+        if capability == Capability::Touch && self.touch.is_none() {
+            self.touch = Some((seat.clone(), seat.get_touch(qh, ())));
+        }
         if capability == Capability::Keyboard && self.keyboard.is_none() {
             match self.seat_state.get_keyboard_with_repeat(
                 qh,
@@ -1550,9 +1566,13 @@ impl SeatHandler for PickerWaylandApp {
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
-        _seat: WlSeat,
+        seat: WlSeat,
         capability: Capability,
     ) {
+        if capability == Capability::Touch && self.touch.as_ref().is_some_and(|(s, _)| s == &seat) {
+            self.release_touch();
+            self.render_and_schedule();
+        }
         if capability == Capability::Keyboard
             && let Some(kbd) = self.keyboard.take()
             && kbd.version() >= 3
@@ -1578,7 +1598,12 @@ impl SeatHandler for PickerWaylandApp {
         }
     }
 
-    fn remove_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _seat: WlSeat) {}
+    fn remove_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, seat: WlSeat) {
+        if self.touch.as_ref().is_some_and(|(s, _)| s == &seat) {
+            self.release_touch();
+            self.render_and_schedule();
+        }
+    }
 }
 
 impl KeyboardHandler for PickerWaylandApp {
@@ -1651,6 +1676,48 @@ impl KeyboardHandler for PickerWaylandApp {
             shift: modifiers.shift,
             alt: modifiers.alt,
         };
+    }
+}
+
+/// Keep complete Wayland frames, including a final motion before up. A cancel
+/// is immediate even without a following frame. Only downs on OUR overlay start
+/// an interaction; all unowned IDs in subsequent motions/ups are ignored by UI.
+#[derive(Default)]
+struct TouchWire(Vec<TouchPoint>);
+
+impl TouchWire {
+    fn event(&mut self, overlay: Option<&WlSurface>, event: wl_touch::Event) -> Option<PickerInput> {
+        match event {
+            wl_touch::Event::Down { id, time, surface, x, y, .. } if overlay == Some(&surface) => {
+                self.0.push(TouchPoint::Down { id, time, x: x as f32, y: y as f32 });
+            }
+            wl_touch::Event::Motion { id, x, y, .. } =>
+                self.0.push(TouchPoint::Motion { id, x: x as f32, y: y as f32 }),
+            wl_touch::Event::Up { id, time, .. } => self.0.push(TouchPoint::Up { id, time }),
+            wl_touch::Event::Frame if !self.0.is_empty() =>
+                return Some(PickerInput::TouchFrame(std::mem::take(&mut self.0))),
+            wl_touch::Event::Cancel => {
+                self.0.clear();
+                return Some(PickerInput::TouchCancel);
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
+impl Dispatch<WlTouch, ()> for PickerWaylandApp {
+    fn event(app: &mut Self, touch: &WlTouch, event: wl_touch::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if app.exiting || !app.touch.as_ref().is_some_and(|(_, active)| active == touch) { return; }
+        let surface = app.overlay.as_ref().map(|s| s.layer.wl_surface());
+        if let Some(input) = app.touch_wire.event(surface, event) {
+            app.sync_ui_clock_before_input(Instant::now());
+            if !app.exiting {
+                let actions = app.ui.handle_input(input);
+                app.dispatch_ui_actions(actions);
+                if !app.exiting { app.render_and_schedule(); }
+            }
+        }
     }
 }
 
@@ -2093,6 +2160,8 @@ pub fn run_overlay(
         target_output: None,
         keyboard: None,
         pointer: None,
+        touch: None,
+        touch_wire: TouchWire::default(),
         virtual_pointer: None,
         cursor_shape_device: None,
         pointer_enter_serial: None,
@@ -2214,3 +2283,7 @@ fn select_target_output(
 
     (chosen, fallback_size, scale)
 }
+
+#[cfg(test)]
+#[path = "touch_protocol_test.rs"]
+mod touch_protocol_test;

@@ -3,6 +3,7 @@
 //! Mirrors `Carousel.qml`, `CarouselMedia.js`, `SkewSelector.qml`, and `BgPicker.qml`.
 
 use crate::scroll::{Browse, Gesture};
+use crate::touch::{Action as TouchAction, Contacts, Target as TouchTarget, TouchPoint};
 use bgpicker_core::{
     CatalogEntry, EngineKind, TRANSITION_CHOICES, TransitionType, VideoMode, WallpaperMode,
 };
@@ -303,6 +304,10 @@ pub enum PickerInput {
         stop_y: bool,
         needs_idle_fallback: bool,
     },
+    /// One atomically delivered wl_touch frame in surface-local coordinates.
+    TouchFrame(Vec<TouchPoint>),
+    /// Compositor cancellation, lost touch capability or destruction of the layer.
+    TouchCancel,
     SetCatalog {
         images: Vec<CatalogEntry>,
         videos: Vec<CatalogEntry>,
@@ -760,6 +765,7 @@ pub struct PickerUi {
     // Vertical page switch state
     wheel_accum: f32,
     smooth_scroll: Gesture,
+    touch: Contacts,
     smooth_dragging: bool,
     page_animating: bool,
     page_progress: AnimFloat,
@@ -837,6 +843,7 @@ impl PickerUi {
             confirm_elapsed_s: 0.0,
             wheel_accum: 0.0,
             smooth_scroll: Gesture::default(),
+            touch: Contacts::default(),
             smooth_dragging: false,
             page_animating: false,
             page_progress: AnimFloat::new(1.0),
@@ -1172,10 +1179,17 @@ impl PickerUi {
         let mut actions = Vec::new();
         // A different navigation device takes ownership. Never synthesize a mouse
         // press/release for a touchpad axis stream (a release could confirm a card).
+        if matches!(&input, PickerInput::PointerPress { .. } | PickerInput::PointerClick { .. }
+            | PickerInput::PointerWheel { .. } | PickerInput::PointerSmooth { .. }
+            | PickerInput::KeyInput(_) | PickerInput::TextInput(_) | PickerInput::CycleNext
+            | PickerInput::CyclePrevious | PickerInput::ApplySelection | PickerInput::StartClose
+            | PickerInput::StartOpen | PickerInput::ShowPage(_) | PickerInput::StepPage { .. }) {
+            self.interrupt_touch();
+        }
         match &input {
             PickerInput::PointerLeave | PickerInput::PointerWheel { .. } => {
                 // Do not let residual displacement leak across devices/surfaces.
-                if self.smooth_dragging {
+                if self.smooth_dragging && !self.touch.active() {
                     self.finish_smooth_browse();
                     self.scroll_index.snap(self.current_index as f32);
                 }
@@ -1204,6 +1218,7 @@ impl PickerUi {
                     || (self.viewport_h - h).abs() > 0.5
                     || (self.scale - s).abs() > 0.01
                 {
+                    self.interrupt_touch();
                     self.viewport_w = w;
                     self.viewport_h = h;
                     self.scale = s;
@@ -1296,6 +1311,11 @@ impl PickerUi {
                     }
                 }
             }
+            PickerInput::TouchCancel => {
+                self.interrupt_touch();
+                self.touch = Contacts::default();
+            }
+            PickerInput::TouchFrame(points) => self.handle_touch_frame(points, &mut actions),
             PickerInput::PointerMove { x, y } => {
                 self.handle_pointer_move(x, y);
             }
@@ -1902,6 +1922,7 @@ impl PickerUi {
         if self.config.carousel_mode == mode && self.config.circular_layout == circular {
             return;
         }
+        self.interrupt_touch();
         self.smooth_scroll.interrupted();
         self.smooth_dragging = false;
         self.reset_drag_state();
@@ -1916,7 +1937,56 @@ impl PickerUi {
         self.dirty = true;
     }
 
+    fn touch_target(&self, x: f32, y: f32) -> Option<TouchTarget> {
+        if !self.visible || self.closing || self.page_animating || self.confirming_index.is_some()
+            || !(0.0..self.viewport_w).contains(&x) || !(0.0..self.viewport_h).contains(&y) {
+            return None;
+        }
+        Some(if self.hit_test_search_box(x, y) { TouchTarget::Search }
+            else if let Some(i) = self.hit_test_mode_button(x, y) { TouchTarget::Mode(i) }
+            else if let Some(i) = self.hit_test_transition_button(x, y) { TouchTarget::Transition(i) }
+            else if let Some(i) = self.hit_test_card(x, y) { TouchTarget::Card(self.active_entries.get(i)?.original_path.clone()) }
+            else { TouchTarget::Backdrop })
+    }
+
+    fn interrupt_touch(&mut self) {
+        if let Some(TouchAction::Snap) = self.touch.interrupt() {
+            self.finish_smooth_browse();
+        }
+    }
+
+    fn handle_touch_frame(&mut self, points: Vec<TouchPoint>, out: &mut Vec<PickerActionOut>) {
+        for p in points {
+            let action = match p {
+                TouchPoint::Down { id, time, x, y } => {
+                    let target = if self.left_button_down { None } else { self.touch_target(x, y) };
+                    if !self.touch.active() && target.is_some() {
+                        self.finish_smooth_browse();
+                        self.smooth_scroll.interrupted();
+                        self.hold_armed = false;
+                    }
+                    self.touch.down(id, time, [x, y], target)
+                }
+                TouchPoint::Motion { id, x, y } => self.touch.motion(id, [x, y]),
+                TouchPoint::Up { id, time } => self.touch.up(id, time),
+            };
+            match action {
+                Some(TouchAction::Drag(dx)) => self.browse_by(dx, self.config.item_width),
+                Some(TouchAction::Snap) => self.finish_smooth_browse(),
+                Some(TouchAction::Page(forward)) => { self.step_page(forward); }
+                Some(TouchAction::Tap(target, [x, y])) if self.touch_target(x, y).as_ref() == Some(&target) => {
+                    self.handle_left_click(x, y, out);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn smooth_browse_by(&mut self, dx: f32) {
+        self.browse_by(dx, 2.0 * self.config.wheel_threshold.max(1.0));
+    }
+
+    fn browse_by(&mut self, dx: f32, span: f32) {
         let n = self.active_entries.len();
         if n < 2 { return; }
         let starting = !self.smooth_dragging;
@@ -1929,10 +1999,9 @@ impl PickerUi {
             self.hovered_card = None;
         }
 
-        // Half a card at the existing single-item threshold keeps short swipes
-        // familiar. Fractional *and* coalesced deltas now move the rail live.
-        let span = 2.0 * f64::from(self.config.wheel_threshold.max(1.0));
-        let raw = f64::from(self.scroll_index.current) - f64::from(dx) / span;
+        // A direct finger travels one logical card width; axis motion retains
+        // the original wheel threshold. Both drive the exact same card rail.
+        let raw = f64::from(self.scroll_index.current) - f64::from(dx) / f64::from(span.max(1.0));
         let pos = if self.circular_rail() {
             Self::wrap_position(raw, n)
         } else {
@@ -2165,6 +2234,7 @@ impl PickerUi {
     fn rebuild_active_entries(&mut self, snap_scroll_and_cards: bool) {
         // A refreshed or filtered collection is a different rail. A still-down
         // gesture must not continue on the new items.
+        self.interrupt_touch();
         self.smooth_scroll.interrupted();
         self.smooth_dragging = false;
         self.reset_drag_state();
