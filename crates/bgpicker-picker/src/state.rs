@@ -1956,10 +1956,16 @@ impl PickerUi {
     }
 
     fn handle_touch_frame(&mut self, points: Vec<TouchPoint>, out: &mut Vec<PickerActionOut>) {
+        // A compositor may send the old contact's UP before the new one's DOWN
+        // in the same frame. Treat that ambiguous handoff as multi-touch before
+        // processing either event; never commit a tap based on message order.
+        let downs = points.iter().filter(|p| matches!(p, TouchPoint::Down { .. })).count();
+        let multi = downs > 1 || (downs > 0 && self.touch.active());
+        if multi { self.interrupt_touch(); }
         for p in points {
             let action = match p {
                 TouchPoint::Down { id, time, x, y } => {
-                    let target = if self.left_button_down { None } else { self.touch_target(x, y) };
+                    let target = if multi || self.left_button_down { None } else { self.touch_target(x, y) };
                     if !self.touch.active() && target.is_some() {
                         self.finish_smooth_browse();
                         self.smooth_scroll.interrupted();

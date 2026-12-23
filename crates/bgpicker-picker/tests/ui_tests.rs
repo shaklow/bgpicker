@@ -2350,6 +2350,10 @@ mod direct_touch {
         frame(&mut ui, [down(), Down { id: 9, time: 102, x: 1000., y: 530. }, up(),
             Motion { id: 9, x: 400., y: 530. }, Up { id: 9, time: 112 }]);
         frame(&mut ui, [at(100.,300.), up()]);
+        frame(&mut ui, [down()]);
+        // Replacement in one atomic frame, old UP serialized before new DOWN.
+        frame(&mut ui, [up(), Down { id: 21, time: 200, x: 960., y: 540. }]);
+        frame(&mut ui, [Up { id: 21, time: 230 }]);
         assert_eq!(ui.current_index(), 1);
         assert!(settle(&mut ui).is_empty());
         frame(&mut ui, [down(), at(780.,540.)]);
