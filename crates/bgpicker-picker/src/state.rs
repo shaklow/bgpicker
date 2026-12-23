@@ -50,6 +50,7 @@ pub enum CarouselMode {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PickerConfig {
     pub carousel_mode: CarouselMode,
+    pub circular_layout: bool,
     pub overlay_opacity: f32,
     pub corner_radius: f32,
     pub item_width: f32,
@@ -75,6 +76,7 @@ impl Default for PickerConfig {
     fn default() -> Self {
         Self {
             carousel_mode: CarouselMode::Wrap,
+            circular_layout: false,
             overlay_opacity: 0.80,
             corner_radius: 12.0,
             item_width: 300.0,
@@ -759,9 +761,6 @@ pub struct PickerUi {
     wheel_accum: f32,
     smooth_scroll: Gesture,
     smooth_dragging: bool,
-    // While browsing a wrapping strip by touchpad, render adjacent end cards
-    // beside each other (also after snap). Mouse drag retains its own edge behavior.
-    smooth_ring: bool,
     page_animating: bool,
     page_progress: AnimFloat,
     page_direction: f32,
@@ -839,7 +838,6 @@ impl PickerUi {
             wheel_accum: 0.0,
             smooth_scroll: Gesture::default(),
             smooth_dragging: false,
-            smooth_ring: false,
             page_animating: false,
             page_progress: AnimFloat::new(1.0),
             page_direction: -1.0,
@@ -1545,12 +1543,12 @@ impl PickerUi {
         let mut cards = Vec::with_capacity(self.active_entries.len());
         let cy = self.viewport_h * 0.5;
         let center_x_origin = self.viewport_w * 0.5;
-        let max_idx = self.active_entries.len().saturating_sub(1);
-        let center_idx = self
-            .scroll_index
-            .current
-            .round()
-            .clamp(0.0, max_idx as f32) as usize;
+        let len = self.active_entries.len();
+        let center_idx = if self.circular_rail() && len > 1 {
+            (Self::wrap_position(f64::from(self.scroll_index.current), len) + 0.5).floor() as usize
+        } else {
+            self.scroll_index.current.round().clamp(0.0, len.saturating_sub(1) as f32) as usize
+        };
         for (i, entry) in self.active_entries.iter().enumerate() {
             let anim = &self.card_anims[i];
             let offset = self.card_offset(i);
@@ -1866,16 +1864,56 @@ impl PickerUi {
             .unwrap_or(0)
     }
 
-    /// Signed distance in card-widths. A wrapping touchpad rail uses the nearest
-    /// copy of each card so going last -> first never pans back through the catalog.
+    fn circular_rail(&self) -> bool {
+        self.config.circular_layout && self.config.carousel_mode == CarouselMode::Wrap
+    }
+
+    /// The geometry comes from configuration, never the device that moved last.
+    /// Only one instance per media entry is drawn, including one- and two-card lists.
     fn card_offset(&self, index: usize) -> f32 {
         let d = index as f32 - self.scroll_index.current;
         let n = self.active_entries.len() as f32;
-        if self.smooth_ring && n > 1.0 {
+        if self.circular_rail() && n > 1.0 {
             (d + n * 0.5).rem_euclid(n) - n * 0.5
         } else {
             d
         }
+    }
+
+    fn wrap_position(pos: f64, len: usize) -> f64 {
+        debug_assert!(len > 0);
+        (pos + 0.5).rem_euclid(len as f64) - 0.5
+    }
+
+    /// Rebase the current periodic position onto its equivalent nearest the target.
+    /// This keeps the end state canonical without animating across the whole strip.
+    fn scroll_to_selection(&mut self, duration: f32) {
+        let target = self.current_index as f32;
+        if self.circular_rail() && self.active_entries.len() > 1 {
+            let from = target - self.card_offset(self.current_index);
+            self.scroll_index.snap(from);
+        }
+        self.scroll_index.set_target(target, duration, EasingKind::OutCubic);
+    }
+
+    /// Update an already open picker through its existing daemon status stream.
+    /// Input in progress belongs to the old rail and cannot select a new wallpaper.
+    pub fn set_carousel_layout(&mut self, mode: CarouselMode, circular: bool) {
+        if self.config.carousel_mode == mode && self.config.circular_layout == circular {
+            return;
+        }
+        self.smooth_scroll.interrupted();
+        self.smooth_dragging = false;
+        self.reset_drag_state();
+        self.config.carousel_mode = mode;
+        self.config.circular_layout = circular;
+        self.scroll_index.snap(self.current_index as f32);
+        self.held_index = None;
+        self.hovered_card = None;
+        self.reset_hold_timer();
+        self.sync_card_targets(true);
+        if self.pointer_inside { self.update_hover_state(); }
+        self.dirty = true;
     }
 
     fn smooth_browse_by(&mut self, dx: f32) {
@@ -1883,7 +1921,6 @@ impl PickerUi {
         if n < 2 { return; }
         let starting = !self.smooth_dragging;
         self.smooth_dragging = true;
-        self.smooth_ring = self.config.carousel_mode == CarouselMode::Wrap;
         if starting {
             self.held_index = None;
             self.hi_res_ready_path = None;
@@ -1896,8 +1933,8 @@ impl PickerUi {
         // familiar. Fractional *and* coalesced deltas now move the rail live.
         let span = 2.0 * f64::from(self.config.wheel_threshold.max(1.0));
         let raw = f64::from(self.scroll_index.current) - f64::from(dx) / span;
-        let pos = if self.smooth_ring {
-            (raw + 0.5).rem_euclid(n as f64) - 0.5
+        let pos = if self.circular_rail() {
+            Self::wrap_position(raw, n)
         } else {
             raw.clamp(0.0, (n - 1) as f64)
         };
@@ -1919,7 +1956,7 @@ impl PickerUi {
         if !std::mem::take(&mut self.smooth_dragging) { return; }
         // No inertial fling: lift settles the slot already highlighted under the
         // fingers. In particular, axis_stop is neither a click nor an apply.
-        self.scroll_index.set_target(self.current_index as f32, 0.20, EasingKind::OutCubic);
+        self.scroll_to_selection(0.20);
         self.reset_hold_timer();
         if let Some(entry) = self.active_entries.get(self.current_index) {
             self.remembered_selection[self.page.index()] = Some(entry.original_path.clone());
@@ -2130,7 +2167,6 @@ impl PickerUi {
         // gesture must not continue on the new items.
         self.smooth_scroll.interrupted();
         self.smooth_dragging = false;
-        self.smooth_ring = false;
         self.reset_drag_state();
         let preferred = self.remembered_selection[self.page.index()].as_deref();
         let current_path = self.active_current_path().to_string();
@@ -2149,11 +2185,7 @@ impl PickerUi {
                 .map(|i| self.initial_card_anim(i))
                 .collect();
         } else {
-            self.scroll_index.set_target(
-                self.current_index as f32,
-                SCROLL_DURATION_S,
-                EasingKind::OutCubic,
-            );
+            self.scroll_to_selection(SCROLL_DURATION_S);
             self.sync_card_targets(false);
         }
 
@@ -2375,7 +2407,6 @@ impl PickerUi {
         if clamped == self.current_index && self.held_index.is_none() {
             return;
         }
-        self.smooth_ring = false;
         self.current_index = clamped;
         self.held_index = None;
         self.hi_res_ready_path = None;
@@ -2383,11 +2414,7 @@ impl PickerUi {
         if let Some(entry) = self.active_entries.get(self.current_index) {
             self.remembered_selection[self.page.index()] = Some(entry.original_path.clone());
         }
-        self.scroll_index.set_target(
-            self.current_index as f32,
-            SCROLL_DURATION_S,
-            EasingKind::OutCubic,
-        );
+        self.scroll_to_selection(SCROLL_DURATION_S);
         self.sync_card_targets(false);
         self.dirty = true;
     }
@@ -2636,7 +2663,6 @@ impl PickerUi {
                 && (x - self.press_x).abs() >= (y - self.press_y).abs() * 0.5
             {
                 self.drag_started = true;
-                self.smooth_ring = false;
                 if self.scroll_index.is_animating()
                     || (self.scroll_index.current - self.drag_start_scroll).abs() > 1e-4
                 {
@@ -2674,7 +2700,9 @@ impl PickerUi {
                 let dx = x - self.drag_anchor_x;
                 let raw_scroll = self.drag_start_scroll - dx / step;
                 let max_idx = self.active_entries.len().saturating_sub(1) as f32;
-                let drag_scroll = if raw_scroll < 0.0 {
+                let drag_scroll = if self.circular_rail() {
+                    Self::wrap_position(f64::from(raw_scroll), self.active_entries.len()) as f32
+                } else if raw_scroll < 0.0 {
                     (raw_scroll * DRAG_RUBBER_BAND_FACTOR).max(-DRAG_RUBBER_BAND_MAX_CARDS)
                 } else if raw_scroll > max_idx {
                     max_idx
@@ -2801,7 +2829,9 @@ impl PickerUi {
         let projected = self.scroll_index.current + momentum;
         self.drag_velocity_px_s = 0.0;
 
-        let target_idx = if self.config.carousel_mode == CarouselMode::Wrap && len > 1 {
+        let target_idx = if self.circular_rail() && len > 1 {
+            (Self::wrap_position(f64::from(projected), len) + 0.5).floor() as usize
+        } else if self.config.carousel_mode == CarouselMode::Wrap && len > 1 {
             let raw_dx = self.pointer_x - self.drag_anchor_x;
             let raw_end = self.drag_start_scroll - raw_dx / step + momentum;
             if self.drag_start_index == 0 && raw_end < -0.45 {
@@ -2822,10 +2852,9 @@ impl PickerUi {
         if let Some(entry) = self.active_entries.get(self.current_index) {
             self.remembered_selection[self.page.index()] = Some(entry.original_path.clone());
         }
-        let dist = (target_idx as f32 - self.scroll_index.current).abs();
+        let dist = self.card_offset(target_idx).abs();
         let dur = (0.20 + dist * 0.04).clamp(0.20, 0.38);
-        self.scroll_index
-            .set_target(target_idx as f32, dur, EasingKind::OutCubic);
+        self.scroll_to_selection(dur);
         if self.pointer_inside {
             self.update_hover_state();
         }

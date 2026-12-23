@@ -2300,6 +2300,7 @@ fn execute_config_cmd(
                 },
                 "picker": {
                     "carousel_mode": cfg.picker.carousel_mode,
+                    "circular_layout": cfg.picker.circular_layout,
                     "overlay_opacity": cfg.picker.overlay_opacity,
                     "corner_radius": cfg.picker.corner_radius,
                     "item_width": cfg.picker.item_width,

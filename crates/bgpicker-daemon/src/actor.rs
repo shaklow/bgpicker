@@ -188,6 +188,10 @@ impl DaemonActorHandle {
             .collect();
 
         DaemonStatus {
+            picker_layout: Some(bgpicker_core::protocol::PickerLayoutStatus {
+                wrap_navigation: snap.global_config.picker.carousel_mode == "wrap",
+                circular_layout: snap.global_config.picker.circular_layout,
+            }),
             engine: snap.engine,
             mode: snap.mode,
             current_wallpaper: snap.current_wallpaper,

@@ -6,7 +6,9 @@
 
 签名索引中已有此包时，已配置 [myarchrepo](https://github.com/shaklow/my-arch-repo) 的系统使用 `sudo pacman -Syu myarchrepo/bgpicker-umbriel` 安装双架构签名包。想单独测试构建产物，可在 [Arch 包构建](https://github.com/shaklow/bgpicker/actions/workflows/arch-package.yml?query=branch%3Aumbriel-arm64) 中下载最近成功运行的 `aarch64-pacman`（Erhai）或 `x86_64-pacman` 产物。解压 ZIP，先 `sha256sum -c SHA256SUMS`，再 `sudo pacman -U ./bgpicker-umbriel-*.pkg.tar.zst`。无需克隆源码、使用 FEX 或运行 `deploy.sh`。CI ZIP 是未签名的构建输入，不等同于正式源的签名包。两种方式都不会替你启用软件源或替换 Denial FFmpeg。安装后用 `bgpicker` 代替下文的 `./bgpicker.sh`，个人媒体放在 `${XDG_DATA_HOME:-~/.local/share}/bgpicker/{wallpapers,dynamic,layered}`。详见 [安装、依赖和卸载](packaging/arch/USAGE.md) 与 [PKGBUILD](packaging/arch/PKGBUILD)。
 
-选择器内，触控板双指横滑时卡片跟着手指移动：不抬指就能连续浏览多张，也能反向拖回。抬指吸附到当前高亮卡片，不会惯性多跳或直接应用；按 Enter 或点击卡片才确认。循环模式可跨过首尾，标准模式在两端停住。双指竖滑或鼠标滚轮仍切换静态、视频、分层分类；一次双指手势只锁定一个方向。
+选择器内，触控板双指横滑时卡片跟着手指移动：不抬指就能连续浏览多张，也能反向拖回。抬指吸附到当前高亮卡片，不会惯性多跳或直接应用；按 Enter 或点击卡片才确认。默认保持直线列表，双指拖到两端会停住；滑动不会改变排列方式。双指竖滑或鼠标滚轮仍切换静态、视频、分层分类；一次双指手势只锁定一个方向。
+
+想让首尾卡片相邻排列，在 `~/.config/bgpicker/config.toml` 已有的 `[picker]` 下添加 `circular_layout = true`（默认 `false`）。这需要 `carousel_mode = "wrap"`；`"standard"` 始终显示有界列表。开启后，鼠标、键盘和触控板从打开选择器起就共用环形排列；关闭时保留原有鼠标和键盘的端点导航。编辑这两项会刷新打开的菜单，不会改动已应用的壁纸。
 
 ### 自动滚动版本和手动打包
 

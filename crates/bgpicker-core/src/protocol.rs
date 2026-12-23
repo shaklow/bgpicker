@@ -205,10 +205,21 @@ fn default_true() -> bool {
     true
 }
 
+/// Live picker preferences from the daemon's last valid configuration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickerLayoutStatus {
+    pub wrap_navigation: bool,
+    pub circular_layout: bool,
+}
+
 /// Complete daemon status snapshot matching the IPC contract.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaemonStatus {
+    /// Absent with older daemons; the picker then uses its startup configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picker_layout: Option<PickerLayoutStatus>,
     pub engine: EngineKind,
     pub mode: WallpaperMode,
     pub current_wallpaper: Option<PathBuf>,

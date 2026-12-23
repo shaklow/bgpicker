@@ -435,6 +435,7 @@ fn protocol_ipc_roundtrip_over_unix_socket() {
             let resp = match req {
                 Request::Ping => Response::ok(ResponseData::Pong),
                 Request::Status => Response::ok(ResponseData::Status(Box::new(DaemonStatus {
+                    picker_layout: None,
                     engine: EngineKind::Full,
                     mode: WallpaperMode::Parallax,
                     current_wallpaper: Some(PathBuf::from("/tmp/wall.png")),
@@ -807,4 +808,25 @@ fn global_config_fallback_and_state_separation() {
     assert!(bgpicker_core::GlobalConfig::from_toml_str("[transition\nbad = ", None).is_err());
     let warnings = bgpicker_core::check_toml_warnings("[unknown_sec]\nfoo = 1\n").unwrap();
     assert!(!warnings.is_empty());
+}
+
+#[test]
+fn circular_layout_is_opt_in_typed_and_roundtrips_without_rewriting_old_configs() {
+    use bgpicker_core::global_config::{check_toml_warnings, GlobalConfig};
+    assert!(!GlobalConfig::default().picker.circular_layout);
+    let old = GlobalConfig::from_toml_str("[picker]\ncarousel_mode='wrap'", None).unwrap();
+    assert!(!old.picker.circular_layout);
+    for mode in ["wrap", "standard"] {
+        for on in [false, true] {
+            let text = format!("[picker]\ncarousel_mode='{mode}'\ncircular_layout={on}");
+            let cfg = GlobalConfig::from_toml_str(&text, None).unwrap();
+            assert!(check_toml_warnings(&text).unwrap().is_empty());
+            assert_eq!(cfg.picker.circular_layout, on);
+            assert_eq!(cfg.picker.carousel_mode, mode);
+            let dumped = cfg.render_toml_template();
+            assert!(dumped.contains(&format!("circular_layout = {on}")));
+            assert_eq!(GlobalConfig::from_toml_str(&dumped, None).unwrap().picker, cfg.picker);
+        }
+    }
+    assert!(GlobalConfig::from_toml_str("[picker]\ncircular_layout='true'", None).is_err());
 }
