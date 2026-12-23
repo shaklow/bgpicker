@@ -2149,6 +2149,7 @@ fn touchpad_tracks_fractional_layout_multiple_cards_and_reversal_before_lift() {
 #[test]
 fn touchpad_wrap_uses_adjacent_slots_and_standard_clamps_then_reverses_immediately() {
     let mut ui = setup_open_ui();
+    ui.set_carousel_layout(CarouselMode::Wrap, true);
     assert!(ui.handle_input(touch_frame(1, -216., 0., false, false)).is_empty());
     assert_eq!(ui.current_index(), 0);
     let cards = ui.card_layouts();
@@ -2182,4 +2183,107 @@ fn stopless_legacy_axis_goes_idle_but_real_fingers_do_not_timeout() {
         assert_eq!(ui.scroll_pos(), 2.0);
         assert!(actions.is_empty());
     }
+}
+
+fn card_centers(ui: &PickerUi) -> Vec<f32> {
+    let mut centers = vec![0.; ui.active_entries().len()];
+    let cards = ui.card_layouts();
+    assert_eq!(cards.len(), centers.len());
+    for c in cards { centers[c.index] = c.center_x; }
+    centers
+}
+
+fn settle_rail(ui: &mut PickerUi) {
+    let mut actions = Vec::new();
+    for _ in 0..35 { ui.tick(0.016, &mut actions); }
+    assert!(actions.is_empty());
+}
+
+#[test]
+fn opening_touching_and_releasing_never_rearrange_the_strip() {
+    for len in [0, 1, 2, 4] {
+        for mode in [CarouselMode::Standard, CarouselMode::Wrap] {
+            for circular in [false, true] {
+                let mut ui = PickerUi::new(PickerConfig { carousel_mode: mode,
+                    circular_layout: circular, enable_hold_expand: false, ..Default::default() }, 1920., 1080.);
+                ui.handle_input(PickerInput::SetCatalog { images: sample_images().into_iter().take(len).collect(), videos: vec![] });
+                ui.handle_input(PickerInput::StartOpen);
+                settle_rail(&mut ui);
+                let before = card_centers(&ui);
+                if len == 4 {
+                    if circular && mode == CarouselMode::Wrap {
+                        assert_eq!(before[3], before[0] - 300.);
+                    } else {
+                        assert_eq!(before[3], before[0] + 900.);
+                    }
+                }
+                // A zero-net finger gesture at the first card must change no geometry.
+                ui.handle_input(touch_frame(1, -24., 1., false, false));
+                ui.handle_input(touch_frame(2, 24., 0., true, false));
+                settle_rail(&mut ui);
+                assert_eq!(card_centers(&ui), before);
+                if len > 1 {
+                    ui.handle_input(key(KeyCode::End)); settle_rail(&mut ui);
+                    let end = card_centers(&ui);
+                    ui.handle_input(touch_frame(3, 24., 0., false, false));
+                    ui.handle_input(touch_frame(4, -24., 0., true, false)); settle_rail(&mut ui);
+                    assert_eq!(card_centers(&ui), end);
+                    assert_eq!(ui.current_index(), len - 1);
+                    ui.handle_input(key(KeyCode::Home)); settle_rail(&mut ui);
+                    assert_eq!(card_centers(&ui), before);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn dragging_the_same_distance_uses_the_same_layout_regardless_of_input_device() {
+    for circular in [false, true] {
+        let mut mouse = setup_open_ui();
+        mouse.set_carousel_layout(CarouselMode::Wrap, circular);
+        let mut touch = mouse.clone();
+        let pointer = (960., 540.);
+        mouse.handle_input(PickerInput::PointerPress { x: pointer.0, y: pointer.1, button: MouseButton::Left });
+        mouse.handle_input(PickerInput::PointerMove { x: pointer.0 - 150., y: pointer.1 });
+        touch.handle_input(touch_frame(1, -40., 0., false, false));
+        assert_eq!(mouse.scroll_pos(), touch.scroll_pos());
+        assert_eq!(card_centers(&mouse), card_centers(&touch));
+        touch.handle_input(touch_frame(2, 0., 0., true, false));
+        mouse.handle_input(PickerInput::PointerRelease { x: pointer.0 - 150., y: pointer.1, button: MouseButton::Left });
+        settle_rail(&mut mouse); settle_rail(&mut touch);
+        assert_eq!(card_centers(&mouse), card_centers(&touch));
+    }
+}
+
+#[test]
+fn linear_finger_stops_at_ends_while_wrap_keys_keep_original_end_navigation() {
+    let mut ui = setup_open_ui();
+    assert!(!ui.config().circular_layout);
+    ui.handle_input(touch_frame(1, -900., 0., false, false));
+    assert_eq!(ui.current_index(), 3);
+    ui.handle_input(touch_frame(2, 0., 0., true, false));
+    assert_eq!(card_centers(&ui)[0], 960. - 900.);
+    ui.handle_input(key(KeyCode::Right)); settle_rail(&mut ui);
+    assert_eq!(ui.current_index(), 0);
+    assert_eq!(card_centers(&ui)[3], 960. + 900.);
+
+    // In a circular layout the same discrete wrap animates one card, not the long way.
+    ui.set_carousel_layout(CarouselMode::Wrap, true);
+    ui.handle_input(key(KeyCode::Left)); settle_rail(&mut ui);
+    assert_eq!(card_centers(&ui)[0], 1260.);
+    ui.handle_input(key(KeyCode::Right));
+    assert_eq!(card_centers(&ui)[0], 1260.); // same physical position at animation start
+    let mut last = 1260.;
+    for _ in 0..30 {
+        ui.tick(0.016, &mut Vec::new());
+        let next = card_centers(&ui)[0];
+        assert!((959.9..=last + 0.01).contains(&next));
+        last = next;
+    }
+    assert_eq!(ui.current_index(), 0);
+    ui.handle_input(touch_frame(3, 36., 0., false, false));
+    ui.set_carousel_layout(CarouselMode::Wrap, false);
+    assert!(ui.handle_input(touch_frame(4, 600., 0., true, false)).is_empty());
+    assert_eq!(card_centers(&ui)[3], 1860.);
 }

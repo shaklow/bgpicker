@@ -35,8 +35,10 @@ wave = [20.0, 20.0]
 random_pool = ["fade", "wipe", "wave", "grow", "outer", "strips", "curtain", "bubble", "flip", "tiles", "slice", "card", "iris"]
 
 [picker]
-# carousel_mode: "wrap" (infinite loop) | "standard" (bounded)
+# Navigation at the ends. Standard is always bounded.
 carousel_mode = "wrap"
+# Arrange the ends side by side for all input devices. Requires carousel_mode = "wrap".
+circular_layout = false
 overlay_opacity = 0.80
 corner_radius = 12.0
 item_width = 300.0

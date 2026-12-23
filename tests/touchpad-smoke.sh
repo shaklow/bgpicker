@@ -30,7 +30,8 @@ overlay(){ umbriel layers --json | jq -e --argjson n "$1" '[.[] | select(.namesp
 # With no physical device the compositor initially advertises no pointer capability.
 # Have the fixed-gesture probe create its device before launching each real picker.
 gesture(){
-    local ready="$probe_dir/$1.ready" go="$probe_dir/$1.go" pid mark
+    local d ready go pid mark
+    d=$(mktemp -d "$probe_dir/input.XXXXXX"); ready="$d/ready"; go="$d/go"
     local log="$XDG_CACHE_HOME/bgpicker/picker.log"
     mark=0; [[ ! -f "$log" ]] || mark=$(wc -l <"$log")
     "$probe_dir/probe" "$1" "$ready" "$go" & pid=$!
@@ -40,6 +41,13 @@ gesture(){
     # Observe the actual new picker pointer focus before delivering anything, not a sleep.
     retry awk -v n="$mark" 'NR>n && /wl_pointer[@#][0-9]+\.enter\(/ {focus=1}
         NR>n && /wl_pointer[@#][0-9]+\.leave\(/ {focus=0} END{exit !focus}' "$log"
+    if [[ -n ${2:-} ]]; then
+        local cfg="$XDG_CONFIG_HOME/bgpicker/config.toml"
+        { sed '/^\[picker\]/,$d' "$cfg"; printf '\n[picker]\ncircular_layout = %s\n' "$2"; } > "$cfg.next"
+        mv -- "$cfg.next" "$cfg"
+        retry awk -v n="$mark" -v s="Updated picker layout: mode=Wrap circular_layout=$2" 'NR>n && index($0,s){hit=1} END{exit !hit}' "$log"
+        cli config dump --json | jq -e --argjson on "$2" '.picker.circular_layout == $on' >/dev/null
+    fi
     sleep .4
     : > "$go"
     wait "$pid"
@@ -72,5 +80,16 @@ confirm; retry state '.engine == "video" and (.currentVideo | endswith("/videos/
 gesture wheel-up
 sleep .6; state '.engine == "video"'
 confirm; retry state '.engine != "video" and (.currentWallpaper | endswith("/images/04.png"))'
+# Start at 04 both times. Same continuous 3.9 -> -1.3 finger displacement:
+# ring crosses 05/01 -> 02; straight layout reaches 05, reverses -> 04.
+gesture finger-right true
+state '.currentWallpaper | endswith("/images/04.png")'
+confirm; retry state '.currentWallpaper | endswith("/images/02.png")'
+cli apply-static "$probe_dir/images/04.png" --mode parallax
+retry state '.currentWallpaper | endswith("/images/04.png")'
+gesture finger-right false
+state '.currentWallpaper | endswith("/images/04.png")'
+confirm; retry state '.currentWallpaper | endswith("/images/04.png")'
+echo 'PASS: live circular_layout on/off switches the real picker, preserves selection and never applies on lift.'
 cli stop
 echo 'PASS: real headless Wayland FINGER multi-card continuous horizontal with mid-gesture reversal, vertical, axis_stop and mouse wheel browse; only Enter changes applied wallpaper.'

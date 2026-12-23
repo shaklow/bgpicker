@@ -116,6 +116,7 @@ impl BlurSettings {
 #[serde(default)]
 pub struct PickerSettings {
     pub carousel_mode: String,
+    pub circular_layout: bool,
     pub overlay_opacity: f32,
     pub corner_radius: f32,
     pub item_width: f32,
@@ -137,6 +138,7 @@ impl Default for PickerSettings {
     fn default() -> Self {
         Self {
             carousel_mode: "wrap".to_string(),
+            circular_layout: false,
             overlay_opacity: 0.80,
             corner_radius: 12.0,
             item_width: 300.0,
@@ -592,6 +594,7 @@ impl GlobalConfig {
              \n\
              [picker]\n\
              carousel_mode = {:?}\n\
+             circular_layout = {}\n\
              overlay_opacity = {:.2}\n\
              corner_radius = {:.1}\n\
              item_width = {:.1}\n\
@@ -642,6 +645,7 @@ impl GlobalConfig {
             self.transition.wave[1],
             pool_items.join(", "),
             self.picker.carousel_mode,
+            self.picker.circular_layout,
             self.picker.overlay_opacity,
             self.picker.corner_radius,
             self.picker.item_width,
@@ -723,6 +727,7 @@ pub fn check_toml_warnings(text: &str) -> Result<Vec<String>, ConfigError> {
             "picker",
             &[
                 "carousel_mode",
+                "circular_layout",
                 "overlay_opacity",
                 "corner_radius",
                 "item_width",

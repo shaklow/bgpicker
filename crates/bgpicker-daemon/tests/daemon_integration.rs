@@ -3778,6 +3778,7 @@ fn ctl_config_subcommands_parse_and_execute() {
     assert!(init_out.status.success(), "{init_out:?}");
     let created = fs::read_to_string(paths.config_file()).unwrap();
     assert!(created.contains("type = \"strips\""));
+    assert!(created.contains("circular_layout = false"));
 
     let check_out = run_cfg(&["config", "check"]);
     assert!(check_out.status.success(), "{check_out:?}");
@@ -3785,6 +3786,7 @@ fn ctl_config_subcommands_parse_and_execute() {
     assert!(dump_out.status.success(), "{dump_out:?}");
     let parsed: serde_json::Value = serde_json::from_slice(&dump_out.stdout).unwrap();
     assert_eq!(parsed["transition"]["type"], "strips");
+    assert_eq!(parsed["picker"]["circular_layout"], false);
 
     let _ = (execute, CtlGlobalOpts { socket: None, project_dir: None });
 }

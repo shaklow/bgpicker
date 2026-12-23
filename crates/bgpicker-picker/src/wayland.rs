@@ -373,6 +373,7 @@ enum DaemonEvent {
         result: Result<CatalogBundle, String>,
     },
     StatusRefreshed(Box<DaemonStateSnapshot>),
+    LayoutChanged(bgpicker_core::protocol::PickerLayoutStatus),
     MutationFinished {
         status: Option<Box<DaemonStatus>>,
         error: Option<String>,
@@ -402,12 +403,21 @@ impl DaemonBridge {
             .name("bgpicker-picker-ipc".into())
             .spawn(move || {
                 let mut last_snapshot = None;
+                let mut last_layout = None;
                 loop {
                     let job = match mutation_rx.recv_timeout(DAEMON_STATUS_INTERVAL) {
                         Ok(job) => job,
                         Err(std_mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(std_mpsc::RecvTimeoutError::Timeout) => {
                             if let Some(status) = fetch_daemon_status_quick(&worker_client) {
+                                // The daemon already watches config.toml via inotify; reuse the
+                                // existing status poll rather than polling the filesystem per frame.
+                                if let Some(layout) = status.picker_layout
+                                    && last_layout != Some(layout)
+                                {
+                                    last_layout = Some(layout);
+                                    if worker_tx.send(DaemonEvent::LayoutChanged(layout)).is_err() { break; }
+                                }
                                 let snapshot = status_to_snapshot(&status, false);
                                 if last_snapshot.as_ref() != Some(&snapshot) {
                                     last_snapshot = Some(snapshot.clone());
@@ -983,6 +993,14 @@ impl PickerWaylandApp {
             return;
         }
         match event {
+            DaemonEvent::LayoutChanged(layout) => {
+                let mode = if layout.wrap_navigation { CarouselMode::Wrap } else { CarouselMode::Standard };
+                if self.ui.config().carousel_mode != mode || self.ui.config().circular_layout != layout.circular_layout {
+                    self.ui.set_carousel_layout(mode, layout.circular_layout);
+                    info!("Updated picker layout: mode={mode:?} circular_layout={}", layout.circular_layout);
+                    self.force_redraw = true;
+                }
+            }
             DaemonEvent::StatusRefreshed(snapshot) => {
                 let mut snapshot = *snapshot;
                 snapshot.busy |= self.daemon.pending_mutations > 0;
@@ -1988,6 +2006,7 @@ pub fn run_overlay(
     };
     let ui_cfg = PickerConfig {
         carousel_mode,
+        circular_layout: global_cfg.picker.circular_layout,
         overlay_opacity: global_cfg.picker.overlay_opacity,
         corner_radius: global_cfg.picker.corner_radius,
         item_width: global_cfg.picker.item_width,
