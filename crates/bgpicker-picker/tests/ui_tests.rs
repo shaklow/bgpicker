@@ -2287,3 +2287,94 @@ fn linear_finger_stops_at_ends_while_wrap_keys_keep_original_end_navigation() {
     assert!(ui.handle_input(touch_frame(4, 600., 0., true, false)).is_empty());
     assert_eq!(card_centers(&ui)[3], 1860.);
 }
+
+mod direct_touch {
+    use super::*;
+    use bgpicker_picker::TouchPoint::{self, Down, Motion, Up};
+
+    fn frame(ui: &mut PickerUi, events: impl IntoIterator<Item = TouchPoint>) -> Vec<PickerActionOut> {
+        ui.handle_input(PickerInput::TouchFrame(events.into_iter().collect()))
+    }
+    fn settle(ui: &mut PickerUi) -> Vec<PickerActionOut> {
+        let mut out = vec![];
+        for _ in 0..60 { ui.tick(0.016, &mut out); }
+        out
+    }
+    fn down() -> TouchPoint { Down { id: 8, time: 100, x: 960., y: 540. } }
+    fn up() -> TouchPoint { Up { id: 8, time: 200 } }
+    fn at(x: f32, y: f32) -> TouchPoint { Motion { id: 8, x, y } }
+
+    #[test]
+    fn tap_requires_matching_target_short_monotonic_time_and_no_move() {
+        let mut ui = setup_open_ui();
+        settle(&mut ui);
+        assert!(frame(&mut ui, [down(), at(962., 543.), Up { id: 8, time: 701 }]).is_empty());
+        assert!(settle(&mut ui).is_empty());
+        assert!(frame(&mut ui, [down(), at(970.,550.), at(960.,540.), up()]).is_empty());
+        assert!(settle(&mut ui).is_empty()); // ambiguous diagonal, not a tap even if it comes back
+        frame(&mut ui, [Down { id: 7, time: u32::MAX-20, x: 960., y: 540. },
+            Up { id: 7, time: 15 }]);
+        assert_eq!(ui.confirming_index(), Some(1));
+        assert!(settle(&mut ui).contains(&PickerActionOut::ApplyStatic("/wallpapers/beta_ocean.jpg".into())));
+    }
+
+    #[test]
+    fn logical_drag_is_1_to_1_reversible_even_with_scale_and_only_tap_applies() {
+        let mut ui = setup_open_ui();
+        ui.handle_input(PickerInput::SetViewport { width: 1920., height: 1080., scale: 2.25 });
+        settle(&mut ui);
+        frame(&mut ui, [down(), at(360.,535.), at(510.,420.)]); // -600 -> +150 px: 1 -> 3 -> 2.5
+        assert!((ui.scroll_pos() - 2.5).abs() < 0.001);
+        assert_eq!(ui.page(), Page::Static); // horizontal gesture is direction-locked
+        frame(&mut ui, [at(660.,500.), up()]);
+        assert!(settle(&mut ui).is_empty());
+        assert_eq!(ui.current_index(), 2);
+        frame(&mut ui, [down(), up()]);
+        assert!(settle(&mut ui).contains(&PickerActionOut::ApplyStatic("/wallpapers/gamma_sunset.webp".into())));
+    }
+
+    #[test]
+    fn vertical_changes_one_page_without_confirming_even_if_direction_reverses() {
+        let mut ui = setup_open_ui(); settle(&mut ui);
+        frame(&mut ui, [down(), at(970.,475.), at(290.,800.), up()]);
+        assert_eq!(ui.page(), Page::Video);
+        assert!(settle(&mut ui).is_empty());
+        frame(&mut ui, [down(), at(960.,600.), up()]);
+        assert_eq!(ui.page(), Page::Static);
+        assert!(settle(&mut ui).is_empty());
+    }
+
+    #[test]
+    fn cancelled_multitouch_foreign_ids_and_layout_changes_cannot_apply() {
+        let mut ui = setup_open_ui(); settle(&mut ui);
+        frame(&mut ui, [down(), Down { id: 9, time: 102, x: 1000., y: 530. }, up(),
+            Motion { id: 9, x: 400., y: 530. }, Up { id: 9, time: 112 }]);
+        frame(&mut ui, [at(100.,300.), up()]);
+        frame(&mut ui, [down()]);
+        // Replacement in one atomic frame, old UP serialized before new DOWN.
+        frame(&mut ui, [up(), Down { id: 21, time: 200, x: 960., y: 540. }]);
+        frame(&mut ui, [Up { id: 21, time: 230 }]);
+        assert_eq!(ui.current_index(), 1);
+        assert!(settle(&mut ui).is_empty());
+        frame(&mut ui, [down(), at(780.,540.)]);
+        ui.handle_input(PickerInput::TouchCancel);
+        frame(&mut ui, [at(300.,540.), up()]);
+        assert!(settle(&mut ui).is_empty());
+        frame(&mut ui,[down()]);
+        ui.set_carousel_layout(CarouselMode::Wrap, true);
+        frame(&mut ui,[up()]);
+        assert!(settle(&mut ui).is_empty());
+    }
+
+    #[test]
+    fn finite_and_circular_rails_use_the_same_geometry_as_other_inputs() {
+        let mut ui = setup_open_ui(); settle(&mut ui);
+        frame(&mut ui, [down(), at(1560.,540.), up()]); // first edge clamps
+        assert!(settle(&mut ui).is_empty());
+        assert_eq!(ui.current_index(), 0);
+        ui.set_carousel_layout(CarouselMode::Wrap, true);
+        frame(&mut ui, [down(), at(1260.,540.), up()]); // one direct card-width across the seam
+        assert!(settle(&mut ui).is_empty());
+        assert_eq!(ui.current_index(), 3);
+    }
+}
