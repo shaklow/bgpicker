@@ -1,7 +1,8 @@
 //! In-process Wayland `wl_shm` boot splash rendered before EGL/GL initialization.
 //!
 //! Renders pre-rendered `BGPX` XRGB8888 buffers (`startup-splash-fg.bin`) or
-//! decoded fallback images onto temporary `Layer::Background` surfaces before
+//! decoded fallback images onto temporary `Layer::Bottom` foreground surfaces
+//! (and `Layer::Background` for backdrop surfaces) before
 //! `EglContext::new_wayland` runs, then destroys those temporary surfaces once
 //! `bgpicker:wallpaper` presents its first real compositor-acknowledged EGL frame.
 
@@ -117,14 +118,14 @@ impl SplashSlot {
             surface.set_buffer_scale(initial_scale.max(1));
         }
 
-        let ns = match role {
-            SlotRole::Foreground => FG_NAMESPACE,
-            SlotRole::Backdrop => BG_NAMESPACE,
+        let (stack, ns) = match role {
+            SlotRole::Foreground => (Layer::Bottom, FG_NAMESPACE),
+            SlotRole::Backdrop => (Layer::Background, BG_NAMESPACE),
         };
         let layer_surface = layer_shell.get_layer_surface(
             &surface,
             Some(output),
-            Layer::Background,
+            stack,
             ns.into(),
             qh,
             (),

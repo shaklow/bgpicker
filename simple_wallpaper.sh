@@ -76,5 +76,5 @@ atomic_write "$HOME/.cache/current_swaybg_img" "$blur"
 
 # The helper only enqueues and exits. Rendering and Noctalia settings stay independent.
 if [[ -x "$DIR/noctalia_palette.py" ]] && { command -v noctalia >/dev/null || [[ ${BGPICKER_LOCKSCREEN_SYNC:-} == 1 ]]; }; then
-    "$DIR/noctalia_palette.py" submit static "$image" 9>&- >/dev/null 2>&1 || :
+    BGPICKER_NOCTALIA_REQUIRE_DISABLED=1 "$DIR/noctalia_palette.py" submit static "$image" 9>&- >/dev/null 2>&1 || :
 fi

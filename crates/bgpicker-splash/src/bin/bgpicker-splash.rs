@@ -141,12 +141,12 @@ impl LayerSlot {
             surface.set_buffer_scale(initial_scale.max(1));
         }
 
-        let ns = match role {
-            SlotRole::Foreground => FG_NAMESPACE,
-            SlotRole::Backdrop => BG_NAMESPACE,
+        let (stack, ns) = match role {
+            SlotRole::Foreground => (Layer::Bottom, FG_NAMESPACE),
+            SlotRole::Backdrop => (Layer::Background, BG_NAMESPACE),
         };
         let layer_surface =
-            layer_shell.get_layer_surface(&surface, Some(output), Layer::Background, ns.into(), qh, ());
+            layer_shell.get_layer_surface(&surface, Some(output), stack, ns.into(), qh, ());
         layer_surface.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
         layer_surface.set_exclusive_zone(-1);
         layer_surface.set_keyboard_interactivity(KeyboardInteractivity::None);

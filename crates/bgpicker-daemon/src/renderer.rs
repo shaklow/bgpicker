@@ -118,13 +118,13 @@ pub struct GfxRendererBackend {
 }
 
 impl GfxRendererBackend {
-    /// Connects to Wayland (`one Umbriel background layer`) on a dedicated `bgpicker-wayland` thread
+    /// Connects to Wayland (`one Umbriel bottom layer`) on a dedicated `bgpicker-wayland` thread
     /// and waits for connection/EGL initialization before returning.
     pub fn connect() -> Result<Self, String> {
         Self::connect_with_splash(None)
     }
 
-    /// Connects to Wayland (`one Umbriel background layer`), optionally presenting an in-process
+    /// Connects to Wayland (`one Umbriel bottom layer`), optionally presenting an in-process
     /// pre-EGL `wl_shm` boot splash until the real EGL surface presents its first frame.
     pub fn connect_with_splash(splash: Option<StartupSplashSpec>) -> Result<Self, String> {
         let (init_tx, init_rx) = mpsc::channel::<Result<RendererHandle, String>>();
