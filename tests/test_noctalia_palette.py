@@ -61,14 +61,9 @@ class PaletteTests(unittest.TestCase):
         for name, text in (("enabled", enabled), ("source", source), ("scheme", scheme)):
             (self.d/name).write_text(text)
 
-    def send(self, kind, path, seq, *, require_disabled=False):
-        env = dict(self.env)
-        if require_disabled:
-            env["BGPICKER_NOCTALIA_REQUIRE_DISABLED"] = "1"
-        else:
-            env.pop("BGPICKER_NOCTALIA_REQUIRE_DISABLED", None)
+    def send(self, kind, path, seq):
         subprocess.run([sys.executable, str(HELPER), "submit", kind, str(path), str(seq)],
-                       env=env, check=True, timeout=4)
+                       env=self.env, check=True, timeout=4)
 
     def history(self):
         f = self.d / "history"
@@ -137,8 +132,8 @@ class PaletteTests(unittest.TestCase):
         self.wait(lambda: self.history() == [str(self.red)])
         self.quiesce()
 
-    def test_fixed_themes_and_active_presets_untouched(self):
-        policies = [("true", '"builtin"', "builtin Noctalia"),
+    def test_fixed_themes_active_presets_and_second_renderer_untouched(self):
+        policies = [("true", "wallpaper", "wallpaper m3-content"),
                     ("false", '"builtin"', "builtin Noctalia"),
                     ("false", '"wallpaper"', "builtin Noctalia")]
         for idx, settings in enumerate(policies):
@@ -146,22 +141,6 @@ class PaletteTests(unittest.TestCase):
             self.send("static", self.blue, idx+1)
             self.quiesce()
         self.assertEqual(self.history(), [])
-
-    def test_shell_wallpaper_enabled_syncs_for_native_but_waits_for_swaybg(self):
-        self.set_policy("true", "wallpaper", "wallpaper m3-content")
-        # Start the detached worker offline without require_disabled, then overwrite
-        # with a newer swaybg request while Noctalia is still offline to prove the
-        # worker reads require_disabled from request.json instead of its own env.
-        (self.d/"offline").touch()
-        self.send("static", self.red, 1, require_disabled=False)
-        self.send("static", self.blue, 2, require_disabled=True)
-        (self.d/"offline").unlink()
-        self.quiesce()
-        self.assertEqual(self.history(), [])
-        # A native bottom-layer request syncs even when wallpaper.enabled is true.
-        self.send("static", self.blue, 3, require_disabled=False)
-        self.wait(lambda: self.history() == [str(self.blue)])
-        self.quiesce()
 
     def test_absent_shell_or_opt_out_no_worker(self):
         self.env["BGPICKER_NOCTALIA_SYNC"] = "0"

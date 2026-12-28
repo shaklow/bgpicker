@@ -292,13 +292,10 @@ impl LayerSurfaceSlot {
             wl_surface.set_buffer_scale(initial_integer_scale.max(1));
         }
 
-        // Keep wallpaper surfaces on the bottom layer so they sit above shell
-        // background wallpapers (such as Noctalia's still) while remaining
-        // underneath normal windows and leaving input untouched.
+        // The standalone experiment sits above an existing background while
+        // remaining underneath normal windows and leaving input untouched.
         let (stack, namespace) = if layered {
             (Layer::Bottom, "bgpicker:layered")
-        } else if role == LayerRole::Wallpaper {
-            (Layer::Bottom, role.namespace())
         } else {
             (Layer::Background, role.namespace())
         };

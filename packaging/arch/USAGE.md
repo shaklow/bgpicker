@@ -10,9 +10,8 @@ ZIP，解压并运行 `sha256sum -c SHA256SUMS`。不要关闭 pacman 签名检�
 
 安装不会启动服务、改 Noctalia/Umbriel 或写入 HOME。软件包使用五个 `/usr/bin/bgpicker*`
 原生程序及启动器 `/usr/bin/bgpicker`，不需要源码。旧手动安装在 `~/.local/bin`
-中的同名链接可能排在 PATH 前面，可直接使用这里的绝对路径。原生 BgPicker 渲染在
-`bottom` 层（位于 Noctalia 默认 `background` 层壁纸之上），无需提前关闭 Noctalia
-的壁纸服务；在 Umbriel 中以普通用户运行：
+中的同名链接可能排在 PATH 前面，可直接使用这里的绝对路径。关闭 Noctalia 自己的
+壁纸功能后，在 Umbriel 中以普通用户运行：
 
 ```sh
 mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}/bgpicker"/{wallpapers,dynamic,layered}
@@ -28,16 +27,16 @@ bgpicker status --no-start
 `bgpicker stop`，再 `sudo pacman -R bgpicker-umbriel`；个人媒体和配置会保留。
 不要对系统包运行源码仓库的 uninstall.sh。没有必要重启系统。
 
-使用 Noctalia v5 时，原生模式无需关闭 `[wallpaper] enabled`（只有切到 `simple` /
-`swaybg` 模式时才需设 `enabled = false`）。如果希望随壁纸配色，请在 Noctalia 的主题
-设置中选择“壁纸”（`[theme] source = "wallpaper"`）。BgPicker 通过 Noctalia 官方外部
-壁纸 IPC 同步当前图片；视频使用一张稳定的代表帧，分层使用预览或合成图。不使用 Noctalia
-或使用固定配色时不改你的设置。更新包后运行 `bgpicker stop && bgpicker startup` 重启
-旧进程；如果旧版提示守护进程未退出，先注销并重新登录 Umbriel，不要反复启动另一个实例。
+使用 Noctalia v5 时，保留 `[wallpaper] enabled = false`，如果希望随壁纸配色，请在
+Noctalia 的主题设置中选择“壁纸”（`[theme] source = "wallpaper"`）。BgPicker
+通过 Noctalia 官方外部壁纸 IPC 同步当前图片；视频使用一张稳定的代表帧，
+分层使用预览或合成图，不让 Noctalia 重复绘制。不使用 Noctalia 或使用固定配色时
+不改你的设置。更新包后运行 `bgpicker stop && bgpicker startup` 重启旧进程；
+如果旧版提示守护进程未退出，先注销并重新登录 Umbriel，不要反复启动另一个实例。
 `noctalia msg wallpaper-get` 显示当前取色图片，`noctalia msg color-scheme-get` 检查配色源。
 
 
-**锁屏跟随（独立于面板取色）：**选一次壁纸，再运行 `bgpicker lockscreen-path`。在 Noctalia 的设置 → 锁屏 → 自定义壁纸中选择打印的绝对路径；原生模式无需关闭桌面壁纸服务。默认文件是 `${XDG_STATE_HOME:-~/.local/state}/bgpicker/lockscreen/current.png`。静态图片保留原分辨率，视频取稳定代表帧，分层取预览或合成图；在切换和恢复时原子更新。固定主题也可用。不会修改既有锁屏、认证、模糊或转场选项；主动启用的 Noctalia 桌面截图背景优先。下次锁屏读取新图，不在已锁定时强制刷新。可用 `BGPICKER_LOCKSCREEN_SYNC=0` 单独停用或设置 `BGPICKER_LOCKSCREEN_DIR` 为自己的绝对专用目录。
+**锁屏跟随（独立于面板取色）：**选一次壁纸，再运行 `bgpicker lockscreen-path`。在 Noctalia 的设置 → 锁屏 → 自定义壁纸中选择打印的绝对路径；保持桌面壁纸功能关闭。默认文件是 `${XDG_STATE_HOME:-~/.local/state}/bgpicker/lockscreen/current.png`。静态图片保留原分辨率，视频取稳定代表帧，分层取预览或合成图；在切换和恢复时原子更新。固定主题也可用。不会修改既有锁屏、认证、模糊或转场选项；主动启用的 Noctalia 桌面截图背景优先。下次锁屏读取新图，不在已锁定时强制刷新。可用 `BGPICKER_LOCKSCREEN_SYNC=0` 单独停用或设置 `BGPICKER_LOCKSCREEN_DIR` 为自己的绝对专用目录。
 
 FFmpeg 依赖校验解码库实际的 SONAME；当前 Erhai 的 ffmpeg-denial 提供 ffmpeg 及对应
 libavcodec、libavformat、libavutil、libswscale。软件包不绑定某个驱动/解码后端。

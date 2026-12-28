@@ -67,14 +67,12 @@ def submit(kind, media, seq):
     media = Path(media).resolve(strict=True)
     if (not media.is_dir() if kind == "layered" else not media.is_file()):
         return
-    require_disabled = os.environ.get("BGPICKER_NOCTALIA_REQUIRE_DISABLED") == "1"
     with gate(work):
         if seq < read(work).get("seq", 0):  # A slower-starting older submitter.
             return
         tmp = work / "request.tmp"
         tmp.write_text(json.dumps({"seq": seq, "kind": kind, "media": str(media),
-                                   "palette": palette, "preview": preview,
-                                   "require_disabled": require_disabled}))
+                                   "palette": palette, "preview": preview}))
         tmp.replace(work / "request.json")
         with (work / "worker").open("a+b") as lock:
             try:
@@ -99,12 +97,12 @@ def msg(*args):
     return None
 
 
-def policy(require_disabled=False):
+def policy():
     enabled = msg("config-get", "wallpaper.enabled")
     if enabled is None:
         return None  # Shell can start after BgPicker at login.
-    if require_disabled and enabled.strip() != "false":
-        return False  # Background-layer fallback (swaybg) would be covered by Noctalia's still.
+    if enabled.strip() != "false":
+        return False  # Never ask a second renderer to draw over BgPicker.
     source = msg("config-get", "theme.source")
     if source is None:
         return None
@@ -266,8 +264,7 @@ def drain_requests(fd, handles):
             continue  # a newer event arrived while rendering the lockscreen still
         retry = False
         try:
-            require_disabled = bool(req.get("require_disabled", False))
-            allow = policy(require_disabled=require_disabled) if req.get("palette", True) else False
+            allow = policy() if req.get("palette", True) else False
             retry = allow is None
             if allow:
                 image = picture(req, data, hint=pinned)
@@ -280,7 +277,7 @@ def drain_requests(fd, handles):
                         retry = True
                     elif (current != str(image) or different_output(str(image))) and read(work).get("seq") == seq:
                         # Theme/renderer can change while FFmpeg prepares a poster.
-                        allow = policy(require_disabled=require_disabled)
+                        allow = policy()
                         retry = allow is None or (allow and read(work).get("seq") == seq
                                                    and msg("wallpaper-set", str(image)) is None)
         except (OSError, ValueError, subprocess.TimeoutExpired):
