@@ -17,15 +17,15 @@ pacman -Syu --needed --noconfirm base-devel git rust pkgconf curl ca-certificate
 # A signed real Phonewave package, not a dummy "provides" fixture.
 if [[ $arch == aarch64 ]]; then
     key=AE4108FA5E91E26BE0EE331E0F5B3AD16E023091
-    ff=ffmpeg-denial-2:9.1-5-aarch64.pkg.tar.zst
+    ff=ffmpeg-denial-2:9.1-7-aarch64.pkg.tar.zst
     upstream=dfbb300b6f97a89752c9b9233d4975b6eec959ec
     curl --retry 3 -fsSL "https://raw.githubusercontent.com/denialwm/phonewave/$upstream/image/rootfs/usr/share/phonewave-system/denial-repo-key.asc" -o /tmp/denial.asc
     test "$(gpg --with-colons --show-keys /tmp/denial.asc | awk -F: '$1=="fpr"{print $10;exit}')" = "$key"
     pacman-key --add /tmp/denial.asc; pacman-key --lsign-key "$key"
     curl --retry 3 -fsSL "https://packages.denialwm.org/phone/aarch64/$ff" -o "/tmp/$ff"
-    echo "7e4f03447ab86f25a3b6fa6798ad6ce48417e33ac620c03471880d008877dd87  /tmp/$ff" | sha256sum -c -
+    echo "e7957fd1ecb41dfce6470a6a9fa78f5535846a44ac19b52fe610acbe4d71bf9f  /tmp/$ff" | sha256sum -c -
     # Detached signature from the official signed-package metadata.
-    printf '%s' 'iHUEABYKAB0WIQQLBWWwJA2DxrvlWCNr4hyqzdDMtwUCaypVBAAKCRBr4hyqzdDMtyHMAQC5GG303wxLflFe4zPUMQ80iekGfv+obOrruzJVvQCXTQD/eDakEHAgZitApzEwZl9aS3i/98PYWrDkSc4jXQysxQ4=' | base64 -d > "/tmp/$ff.sig"
+    printf '%s' 'iHUEABYKAB0WIQQLBWWwJA2DxrvlWCNr4hyqzdDMtwUCazGIxQAKCRBr4hyqzdDMtyEaAQCfmf/ZaNPgl6kaaJIFOyREuVZcrnPpDh0TGt1GqzlbNwD+Jpor+1pJic4aHy3MJ69gGiqDgMIwf0CsdyQYXdfKlgo=' | base64 -d > "/tmp/$ff.sig"
     pacman-key --verify "/tmp/$ff.sig" "/tmp/$ff"
     pacman -U --noconfirm "/tmp/$ff"
     pacman -Q ffmpeg-denial
